@@ -154,55 +154,101 @@ button { font: inherit; color: inherit; cursor: pointer; }
   letter-spacing: 0;
 }
 
-/* Tarjetas cuadradas: 2 por fila en el celular, más en tablet. */
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-@media (min-width: 720px) { .cards { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; } }
+/*
+ * Tarjetas como afiches de película (2:3): de fondo, el ícono de la app agrandado y desenfocado como "foto" del
+ * afiche; arriba, el ícono nítido como arte principal; abajo, sobre un degradé oscuro, el título y la versión como
+ * los créditos. El afiche es siempre oscuro (también en el tema claro), así el texto blanco se lee siempre.
+ */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); gap: 14px 12px; }
+@media (min-width: 720px) { .cards { grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 22px 18px; } }
 
 .app-card {
+  --poster-text: #ffffff;
+  --poster-muted: rgba(255, 255, 255, 0.74);
   position: relative;
-  aspect-ratio: 4 / 5;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
+  container-type: inline-size;
+  aspect-ratio: 2 / 3;
   min-width: 0;
-  padding: 14px 12px 12px;
-  border: 1px solid var(--border-soft);
-  border-radius: 24px;
-  background: radial-gradient(90% 70% at 50% 30%, var(--card-2), var(--card) 70%);
-  box-shadow: var(--shadow);
-  text-align: center;
+  border-radius: 14px;
+  background: #0d0d14;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: var(--poster-text);
   cursor: pointer;
   overflow: hidden;
-  transition: transform 0.12s, border-color 0.12s;
+  isolation: isolate;
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.18s;
 }
-.app-card:active { transform: scale(0.97); }
-.app-card.state-update { border-color: color-mix(in srgb, var(--purple) 60%, transparent); background: radial-gradient(90% 70% at 50% 30%, var(--purple-soft), var(--card) 75%); }
-.app-card .app-name { max-width: 100%; margin-top: 12px; font-size: 1rem; }
-.app-card .app-version { max-width: 100%; }
-.app-card .app-description { margin-top: 4px; font-size: 0.76rem; color: var(--muted); }
-.app-card .progress { position: absolute; left: 14px; right: 14px; bottom: 10px; }
+.app-card:active { transform: scale(0.97); transition-duration: 0.08s; }
+.app-card:focus-visible { outline: 3px solid var(--purple-text); outline-offset: 3px; }
+@media (hover: hover) {
+  .app-card:hover { transform: translateY(-4px); box-shadow: 0 22px 44px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+  .app-card:hover .poster-backdrop img { transform: scale(2.35); }
+}
 
-/* El logo grande con la pill encima, montada sobre su borde de abajo. */
-.card-art { position: relative; display: grid; place-items: center; }
-.app-icon.tile { width: 84px; height: 84px; border-radius: 24px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4); }
-.app-icon.tile.letter { font-size: 2.2rem; }
-.pill.on-art {
+/* La "foto" del afiche y su degradé. */
+.poster-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; background: linear-gradient(160deg, #4b2a9a, #120c24 70%); }
+.poster-backdrop img { width: 100%; height: 100%; object-fit: cover; transform: scale(2.2); filter: blur(14px) saturate(1.7) brightness(0.85); transition: transform 0.6s ease; }
+.poster-backdrop::after {
+  content: '';
   position: absolute;
-  left: 50%;
-  bottom: -10px;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  padding: 3px 10px 3px 9px;
-  border: 1px solid var(--border-soft);
-  background: color-mix(in srgb, var(--card) 88%, transparent);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  inset: 0;
+  background:
+    radial-gradient(70% 42% at 50% 30%, rgba(255, 255, 255, 0.16), transparent 70%),
+    linear-gradient(to bottom, rgba(6, 6, 10, 0.45), transparent 22%),
+    linear-gradient(to top, rgba(6, 6, 10, 0.97) 0%, rgba(6, 6, 10, 0.86) 26%, rgba(6, 6, 10, 0.2) 52%, transparent 70%);
 }
-.pill.on-art.update { background: var(--purple); color: #fff; border-color: transparent; }
-@media (min-width: 720px) { .app-icon.tile { width: 100px; height: 100px; border-radius: 28px; } }
+
+/* El arte principal: el ícono nítido, grande, en el tercio de arriba. */
+.poster-art { position: absolute; left: 0; right: 0; top: 13%; display: grid; place-items: center; }
+.app-icon.poster-icon { width: 54cqw; height: 54cqw; border-radius: 12cqw; box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55); }
+.app-icon.poster-icon.letter { font-size: 26cqw; }
+
+/* Los créditos: título y versión. */
+.poster-credits { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 9cqw 9cqw; display: grid; gap: 3px; text-align: left; }
+.app-card .app-name {
+  font-size: clamp(0.98rem, 10.5cqw, 1.35rem);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.015em;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-wrap: balance;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+}
+.app-card .app-version { color: var(--poster-muted); font-size: clamp(0.74rem, 7cqw, 0.86rem); font-weight: 600; letter-spacing: 0.01em; }
+.app-card .progress { margin-top: 6px; background: rgba(255, 255, 255, 0.18); }
+
+/* La pill del estado, arriba a la izquierda, como el sello de un estreno. */
+.pill.on-poster {
+  position: absolute;
+  top: 7cqw;
+  left: 7cqw;
+  max-width: calc(100% - 14cqw);
+  white-space: nowrap;
+  padding: 4px 9px 4px 8px;
+  font-size: 0.7rem;
+  background: rgba(10, 10, 16, 0.62);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.pill.on-poster.current, .pill.on-poster.newer { color: #5cf0bd; }
+.pill.on-poster.dev { color: #f0cd7c; }
+.pill.on-poster.update { background: var(--purple); border-color: transparent; color: #fff; box-shadow: 0 6px 16px rgba(155, 92, 255, 0.45); }
+.pill.on-poster.install { color: rgba(255, 255, 255, 0.85); }
+
+/* Hay versión nueva: borde violeta encendido. */
+.app-card.state-update { box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42), inset 0 0 0 2px var(--purple), 0 0 28px rgba(155, 92, 255, 0.28); }
+
+@media (prefers-reduced-motion: reduce) {
+  .app-card, .poster-backdrop img { transition: none; }
+  .app-card:hover, .app-card:active { transform: none; }
+  .app-card:hover .poster-backdrop img { transform: scale(2.2); }
+}
 
 .app-icon { flex: none; width: 58px; height: 58px; border-radius: 17px; object-fit: cover; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3); }
 .app-icon.large { width: 96px; height: 96px; border-radius: 28px; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45); }

@@ -231,26 +231,37 @@ function progressBar(app) {
   return el('div', { class: 'progress' + (step.percent == null ? ' indeterminate' : '') }, fill);
 }
 
+/** El fondo del afiche: el ícono de la app agrandado y desenfocado (o un degradé violeta si no tiene). */
+function posterBackdrop(app) {
+  const src = installedOf(app)?.icon || app.icon;
+  return el('div', { class: 'poster-backdrop', 'aria-hidden': 'true' }, src ? el('img', { src, alt: '', loading: 'lazy' }) : null);
+}
+
 function card(app) {
   const state = appState(app, installedOf(app));
   const step = progress.get(app.repo);
-  // Tarjeta cuadrada: el logo grande con la pill encima, y abajo el nombre y la versión. Los botones están en el
-  // detail (tocar la tarjeta).
+  // Tarjeta como afiche de película: fondo con el ícono desenfocado, el ícono grande arriba y el título y la versión
+  // abajo, como los créditos. Los botones están en el detalle (tocar la tarjeta).
   return el(
     'div',
     {
       class: `app-card state-${state}`,
       role: 'listitem',
       tabindex: '0',
-      'aria-label': `${app.name}: ${CARD_LABEL[state]}`,
+      'aria-label': `${app.name}: ${CARD_LABEL[state]}, ${step?.text ?? versionLine(app)}`,
       onclick: () => showDetail(app),
-      onkeydown: (e) => e.key === 'Enter' && showDetail(app),
+      onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), showDetail(app)),
     },
-    el('div', { class: 'card-art' }, iconOf(app, 'tile'), el('span', { class: `pill ${state} on-art` }, CARD_LABEL[state])),
-    el('div', { class: 'app-name' }, app.name),
-    el('div', { class: 'app-version' }, step?.text ?? versionLine(app)),
-    app.description ? el('div', { class: 'app-description' }, app.description) : null,
-    progressBar(app),
+    posterBackdrop(app),
+    el('span', { class: `pill ${state} on-poster`, 'aria-hidden': 'true' }, CARD_LABEL[state]),
+    el('div', { class: 'poster-art', 'aria-hidden': 'true' }, iconOf(app, 'poster-icon')),
+    el(
+      'div',
+      { class: 'poster-credits', 'aria-hidden': 'true' },
+      el('div', { class: 'app-name' }, app.name),
+      el('div', { class: 'app-version' }, step?.text ?? versionLine(app)),
+      progressBar(app),
+    ),
   );
 }
 
