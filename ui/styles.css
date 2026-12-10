@@ -219,7 +219,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
 }
 .app-card .app-version { color: var(--poster-muted); font-size: clamp(0.74rem, 7cqw, 0.86rem); font-weight: 600; letter-spacing: 0.01em; }
-.app-card .progress { margin-top: 6px; background: rgba(255, 255, 255, 0.18); }
+.app-card .download { margin-top: 4px; gap: 5px; }
+.app-card .download-row { color: rgba(255, 255, 255, 0.82); font-size: clamp(0.7rem, 6.5cqw, 0.8rem); }
+.app-card .download-percent { color: #fff; }
+.app-card .progress { height: 6px; background: rgba(255, 255, 255, 0.2); }
 
 /* La pill del estado, arriba a la izquierda, como el sello de un estreno. */
 .pill.on-poster {
@@ -389,8 +392,13 @@ dialog::backdrop { background: rgba(4, 4, 8, 0.7); backdrop-filter: blur(3px); }
 .detail-action { width: 100%; max-width: 380px; }
 .detail-action .button.large { flex: 1; min-width: 0; padding-left: 16px; padding-right: 16px; }
 .detail-action:empty { display: none; }
-.detail-hero .progress { width: min(260px, 80%); }
-.progress-text { margin: 0; color: var(--purple-text); font-weight: 650; font-size: 0.88rem; }
+/* Avance de una descarga: texto y porcentaje arriba, barra abajo. */
+.download { display: grid; gap: 7px; width: 100%; margin: 4px 0; }
+.download-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; color: var(--purple-text); font-size: 0.85rem; font-weight: 650; }
+.download-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.download-percent { color: var(--text); font-size: 1rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.download .progress { height: 8px; }
+.detail-hero .download { width: min(320px, 85%); }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; }
 .tile {

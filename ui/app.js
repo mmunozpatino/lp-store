@@ -94,7 +94,18 @@ const Native = {
     if (window.lpStore) return window.lpStore.install(repo, onProgress).catch((e) => Promise.reject(cleanError(e, 'No se pudo instalar.')));
     return new Promise((resolve, reject) => {
       if (!native()) {
-        reject(new Error('Solo en la app instalada.'));
+        // En el navegador no se instala nada: se simula la descarga para ver la barra.
+        const total = 50 * 1024 * 1024;
+        let received = 0;
+        const timer = setInterval(() => {
+          received = Math.min(total, received + total / 40);
+          onProgress?.({ state: 'progress', received, total });
+          if (received >= total) {
+            clearInterval(timer);
+            onProgress?.({ state: 'installing' });
+            setTimeout(() => reject(new Error('En el navegador no se instala nada (era una prueba).')), 1500);
+          }
+        }, 150);
         return;
       }
       window.Capacitor.nativeCallback('LpStore', 'install', { repo }, (result, error) => {
@@ -198,7 +209,7 @@ function actionButton(app, { large = false } = {}) {
     e.stopPropagation();
     install(app);
   };
-  if (step) return el('button', { class: cls + ' primary', type: 'button', disabled: true }, step.percent != null ? `${step.percent}%` : '…');
+  if (step) return el('button', { class: cls + ' primary', type: 'button', disabled: true }, step.label || step.text);
   if (state === 'install') return el('button', { class: cls + ' primary', type: 'button', onclick: run }, 'Instalar');
   if (state === 'update') return el('button', { class: cls + ' primary', type: 'button', onclick: run }, 'Actualizar');
   if (isSelf(app)) return el('span', { class: 'tag' }, 'Esta app');
@@ -223,12 +234,33 @@ function detailButtons(app) {
   return [main, extra].filter(Boolean);
 }
 
+/**
+ * El avance de una descarga: qué está haciendo ("Bajando…", "Instalando…"), el porcentaje y una barra. Sin
+ * porcentaje (preparando, instalando), la barra se mueve sin fin.
+ */
+function progressBlock(step) {
+  const determinate = step.percent != null;
+  const fill = el('span');
+  if (determinate) fill.style.width = step.percent + '%';
+  return el(
+    'div',
+    {
+      class: 'download',
+      role: 'progressbar',
+      'aria-label': step.label || step.text,
+      'aria-valuemin': '0',
+      'aria-valuemax': '100',
+      'aria-valuenow': determinate ? String(step.percent) : null,
+      'aria-valuetext': step.text,
+    },
+    el('div', { class: 'download-row' }, el('span', { class: 'download-label' }, step.label || step.text), determinate ? el('strong', { class: 'download-percent' }, `${step.percent}%`) : null),
+    el('div', { class: 'progress' + (determinate ? '' : ' indeterminate') }, fill),
+  );
+}
+
 function progressBar(app) {
   const step = progress.get(app.repo);
-  if (!step) return null;
-  const fill = el('span');
-  if (step.percent != null) fill.style.width = step.percent + '%';
-  return el('div', { class: 'progress' + (step.percent == null ? ' indeterminate' : '') }, fill);
+  return step ? progressBlock(step) : null;
 }
 
 /** El fondo del afiche: el ícono de la app agrandado y desenfocado (o un degradé violeta si no tiene). */
@@ -259,8 +291,7 @@ function card(app) {
       'div',
       { class: 'poster-credits', 'aria-hidden': 'true' },
       el('div', { class: 'app-name' }, app.name),
-      el('div', { class: 'app-version' }, step?.text ?? versionLine(app)),
-      progressBar(app),
+      step ? progressBar(app) : el('div', { class: 'app-version' }, versionLine(app)),
     ),
   );
 }
@@ -341,7 +372,6 @@ function fillDetail(app) {
         app.description ? el('p', { class: 'detail-description' }, app.description) : null,
         el('div', { class: 'detail-action' }, detailButtons(app)),
         progressBar(app),
-        step ? el('p', { class: 'progress-text', 'aria-live': 'polite' }, step.text) : null,
       ),
       el('div', { class: 'tiles' }, tiles.map(([k, v]) => el('div', { class: 'tile' }, el('span', {}, k), el('strong', {}, v)))),
       el(
@@ -371,11 +401,22 @@ $('#app-dialog').addEventListener('close', () => {
 
 async function install(app, statusNode = null) {
   if (progress.has(app.repo)) return;
-  const set = (text, isError = false, percent = null) => {
-    if (text == null) progress.delete(app.repo);
-    else progress.set(app.repo, { text, percent });
+  const set = (text, isError = false, percent = null, label = text) => {
+    const step = text == null ? null : { text, percent, label };
+    if (step) progress.set(app.repo, step);
+    else progress.delete(app.repo);
     if (statusNode) {
-      statusNode.textContent = text ?? '';
+      // En los diálogos de "Actualizar ahora", la misma barra con el porcentaje, arriba del texto.
+      const old = statusNode.previousElementSibling?.classList.contains('download') ? statusNode.previousElementSibling : null;
+      if (step && !isError) {
+        const block = progressBlock(step);
+        if (old) old.replaceWith(block);
+        else statusNode.before(block);
+        statusNode.textContent = '';
+      } else {
+        old?.remove();
+        statusNode.textContent = text ?? '';
+      }
       statusNode.classList.toggle('error', isError);
     }
     render();
@@ -385,7 +426,7 @@ async function install(app, statusNode = null) {
     const result = await Native.install(app.repo, (step) => {
       if (step?.state === 'progress' && step.total > 0) {
         const percent = Math.round((step.received / step.total) * 100);
-        set(`Bajando… ${percent}%`, false, percent);
+        set(`Bajando… ${percent}%`, false, percent, 'Bajando…');
       } else if (step?.state === 'installing') {
         set('Instalando…');
       } else if (step?.state === 'restarting') {
