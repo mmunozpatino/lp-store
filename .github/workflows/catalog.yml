@@ -1,12 +1,18 @@
-# Arma el catálogo de apps que muestra LP Store: todos los repos públicos de la dueña cuya última versión trae un
-# APK. Lo publica como catalog.json en la versión "catalogo" (marcada como pre-release, así no cuenta como la última
-# versión de LP Store). Los celulares lo bajan de ahí, sin gastar consultas de la API de GitHub.
+# Arma el catálogo de apps que muestra LP Store: los repos de apps.json (públicos, con un APK en su última versión).
+# En un PR que cambia apps.json lo arma sin publicarlo, para ver en el log qué apps entrarían. Si no, lo publica
+# como catalog.json en la versión "catalogo" (marcada como pre-release, así no cuenta como la última versión de
+# LP Store). Los celulares lo bajan de ahí, sin gastar consultas de la API de GitHub.
 name: Catálogo
 
 on:
   schedule:
     - cron: '*/30 * * * *'
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [apps.json]
+  pull_request:
+    paths: [apps.json]
   workflow_run:
     workflows: [Versión]
     types: [completed]
@@ -27,6 +33,7 @@ jobs:
         with:
           node-version: 22
       - name: Versión "catalogo"
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -36,6 +43,11 @@ jobs:
               --notes "Lista de apps que muestra LP Store. La actualiza sola el workflow Catálogo; no es una versión de la app."
           fi
           gh release download catalogo --repo "$GITHUB_REPOSITORY" --pattern catalog.json --output "$RUNNER_TEMP/anterior.json" || true
+      - name: Catálogo anterior
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download catalogo --repo "$GITHUB_REPOSITORY" --pattern catalog.json --output "$RUNNER_TEMP/anterior.json" || true
       - name: Armar catálogo
         id: build
         env:
@@ -45,7 +57,7 @@ jobs:
           node scripts/catalog.mjs --owner "$GITHUB_REPOSITORY_OWNER" --aapt2 "$AAPT2" \
             --previous "$RUNNER_TEMP/anterior.json" --out catalog.json
       - name: Publicar catálogo
-        if: steps.build.outputs.changed == 'true'
+        if: github.event_name != 'pull_request' && steps.build.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload catalogo catalog.json --repo "$GITHUB_REPOSITORY" --clobber

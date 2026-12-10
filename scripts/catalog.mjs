@@ -1,8 +1,9 @@
-// Arma catalog.json: las apps que muestra LP Store. Corre en el workflow "Catálogo" (cada media hora y después de
-// cada versión de LP Store), con el token del workflow, que tiene un límite de consultas mucho más alto que el de
-// cada celular. Solo baja el APK de las apps que cambiaron de versión desde el catálogo anterior.
+// Arma catalog.json: las apps que muestra LP Store, que son las de apps.json. Corre en el workflow "Catálogo" (cada
+// media hora, al cambiar apps.json y después de cada versión de LP Store), con el token del workflow, que tiene un
+// límite de consultas mucho más alto que el de cada celular. Solo baja el APK de las apps que cambiaron de versión
+// desde el catálogo anterior.
 //
-// node scripts/catalog.mjs --owner <usuario> --aapt2 <ruta> --out catalog.json [--previous anterior.json]
+// node scripts/catalog.mjs --owner <usuario> --aapt2 <ruta> --out catalog.json [--previous anterior.json] [--apps apps.json]
 //
 // Si el catálogo cambió (sin contar la fecha), escribe changed=true en $GITHUB_OUTPUT.
 import { execFileSync } from 'node:child_process';
@@ -15,11 +16,12 @@ import {
   apkAsset,
   buildCatalog,
   buildEntry,
-  candidateRepos,
   catalogChanged,
+  parseAppList,
   parseBadging,
   resolveIcon,
   sameRelease,
+  usableRepo,
 } from './catalog-lib.mjs';
 
 function arg(name) {
@@ -31,6 +33,7 @@ const owner = arg('owner');
 const aapt2 = arg('aapt2');
 const out = arg('out');
 const previousFile = arg('previous');
+const appsFile = arg('apps') ?? new URL('../apps.json', import.meta.url);
 if (!owner || !aapt2 || !out) {
   console.error('Uso: node scripts/catalog.mjs --owner <usuario> --aapt2 <ruta> --out catalog.json [--previous anterior.json]');
   process.exit(1);
@@ -48,12 +51,16 @@ async function api(url, { allow404 = false, raw = false } = {}) {
   return raw ? Buffer.from(await response.arrayBuffer()) : response.json();
 }
 
-async function allRepos() {
+/** Los repos de apps.json que existen y son públicos. Los que no, se avisan y se saltean. */
+async function listedRepos() {
   const repos = [];
-  for (let page = 1; page < 20; page += 1) {
-    const batch = await api(`/users/${owner}/repos?type=owner&per_page=100&page=${page}`);
-    repos.push(...batch);
-    if (batch.length < 100) break;
+  for (const name of parseAppList(readFileSync(appsFile, 'utf8'))) {
+    const repo = await api(`/repos/${owner}/${name}`, { allow404: true });
+    if (!usableRepo(repo)) {
+      console.warn(`${name}: no existe, no es público o está archivado; no se muestra.`);
+      continue;
+    }
+    repos.push(repo);
   }
   return repos;
 }
@@ -92,10 +99,13 @@ const previous = previousFile && existsSync(previousFile) ? JSON.parse(readFileS
 const previousApps = new Map((previous?.apps ?? []).map((app) => [app.repo, app]));
 
 const apps = [];
-for (const repo of candidateRepos(await allRepos())) {
+for (const repo of await listedRepos()) {
   const release = await api(`/repos/${owner}/${repo.name}/releases/latest`, { allow404: true });
   const asset = apkAsset(release);
-  if (!asset) continue;
+  if (!asset) {
+    console.warn(`${repo.name}: su última versión no trae un APK; no se muestra.`);
+    continue;
+  }
   const old = previousApps.get(repo.name);
   try {
     if (sameRelease(old, repo, release, asset)) {

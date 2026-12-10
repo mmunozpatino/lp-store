@@ -5,9 +5,24 @@
 // (que tiene un límite de 60 consultas por hora por IP): nombre, paquete de Android, versión, novedades, tamaño y
 // huella SHA-256 del APK, e ícono.
 
-/** Repos públicos propios que pueden tener apps: sin forks ni archivados. */
-export function candidateRepos(repos) {
-  return (repos ?? []).filter((repo) => repo && !repo.fork && !repo.archived && !repo.private && !repo.disabled);
+/**
+ * La lista de apps.json: los nombres de los repos que muestra la tienda, sin repetidos. Falla si el archivo no tiene
+ * la forma esperada, así un error de tipeo frena el workflow en vez de vaciar la tienda.
+ */
+export function parseAppList(json) {
+  const data = typeof json === 'string' ? JSON.parse(json) : json;
+  if (!data || !Array.isArray(data.repos)) throw new Error('apps.json tiene que tener una lista "repos".');
+  const repos = [];
+  for (const name of data.repos) {
+    if (typeof name !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(name)) throw new Error(`Repo inválido en apps.json: ${JSON.stringify(name)}`);
+    if (!repos.includes(name)) repos.push(name);
+  }
+  return repos;
+}
+
+/** Si un repo de la lista se puede mostrar: público, no archivado. Un fork también vale si está en la lista. */
+export function usableRepo(repo) {
+  return Boolean(repo && !repo.private && !repo.archived && !repo.disabled);
 }
 
 /** El APK de una versión publicada: el primer asset .apk. null si no trae ninguno. */

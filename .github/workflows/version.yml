@@ -5,6 +5,8 @@ name: Versión
 on:
   push:
     branches: [main]
+    # Cambiar la lista de apps no es una versión nueva de LP Store: eso lo publica el workflow Catálogo.
+    paths-ignore: [apps.json]
   workflow_dispatch:
 
 permissions:

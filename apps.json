@@ -1,0 +1,10 @@
+{
+  "comentario": "Apps que muestra LP Store. Para sumar una: agregar su repo (público, de mmunozpatino, con el APK en cada release) y hacer un PR. Al mergearlo, el workflow Catálogo la publica.",
+  "repos": [
+    "lp-cine-vault-2.0",
+    "lp-exchange",
+    "lp-jellyfin-admin",
+    "lp-media-center",
+    "lp-store"
+  ]
+}

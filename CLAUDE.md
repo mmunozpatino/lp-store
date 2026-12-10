@@ -6,11 +6,16 @@ Base copiada de LP Exchange (`C:\Develop\lp-cambio`). Diseño en línea con LP C
 violeta `#9b5cff` de acento y verde para "al día" (mismos tokens en `ui/styles.css`, con su versión clara).
 
 ## Catálogo
-- **Automático:** aparece todo repo **público** de `mmunozpatino` (no fork ni archivado) cuya última versión
-  publicada trae un `.apk`. No hay que tocar nada en la tienda ni en las apps.
-- Lo arma `.github/workflows/catalog.yml` (cada 30 minutos, a mano y después de cada versión de LP Store) con
-  `scripts/catalog.mjs` y lo publica como `catalog.json` en la versión `catalogo` del repo (pre-release, no cuenta
-  como "latest"). Solo lo vuelve a subir si cambió algo.
+- **Lista a mano (`apps.json`):** solo aparecen los repos de `"repos"` (desde 2026-12-09; antes entraba todo repo
+  público con APK). Así la usuaria controla qué se publica. Para sumar una app: agregar su repo en un PR. Tiene que
+  ser público, de `mmunozpatino`, no archivado, y su última release tiene que traer un `.apk`. Si no, el workflow lo
+  avisa en el log y lo saltea. Un `apps.json` con forma inválida hace fallar el workflow (y `npm test`) en vez de
+  vaciar la tienda.
+- Lo arma `.github/workflows/catalog.yml` con `scripts/catalog.mjs` y lo publica como `catalog.json` en la versión
+  `catalogo` del repo (pre-release, no cuenta como "latest"). Corre cada 30 minutos, a mano, al cambiar `apps.json`
+  en `main` y después de cada versión de LP Store. Solo lo vuelve a subir si cambió algo. En un PR que toca
+  `apps.json` lo arma sin publicarlo, para ver en el log qué apps entrarían. Cambiar solo `apps.json` no saca una
+  versión nueva de LP Store (`paths-ignore` en `version.yml`).
 - Por app guarda: nombre (el del APK), descripción (la del repo), paquete, `versionName`, `versionCode`, tag,
   novedades (texto de la release), tamaño y SHA-256 del APK (calculados bajando ese APK; si GitHub informa `digest`,
   tiene que coincidir) e ícono. Paquete, versión y nombre salen de `aapt2 dump badging`. Solo baja el APK de las apps

@@ -1,20 +1,36 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   apkAsset,
-  candidateRepos,
   catalogChanged,
   cssColor,
+  parseAppList,
   parseBadging,
   resolveIcon,
   resourceFiles,
   sameRelease,
+  usableRepo,
   vectorToSvg,
 } from '../scripts/catalog-lib.mjs';
 
-test('solo repos propios, públicos, sin forks ni archivados', () => {
-  const repos = [{ name: 'a' }, { name: 'b', fork: true }, { name: 'c', archived: true }, { name: 'd', private: true }];
-  assert.deepEqual(candidateRepos(repos).map((r) => r.name), ['a']);
+test('lista de apps.json', () => {
+  assert.deepEqual(parseAppList('{"repos": ["a", "b", "a"]}'), ['a', 'b']);
+  assert.throws(() => parseAppList('{"apps": []}'));
+  assert.throws(() => parseAppList('{"repos": ["../otro"]}'));
+  assert.throws(() => parseAppList('{"repos": [3]}'));
+});
+
+test('apps.json del repo es válido', () => {
+  const repos = parseAppList(readFileSync(new URL('../apps.json', import.meta.url), 'utf8'));
+  assert.ok(repos.length > 0);
+});
+
+test('solo repos públicos y no archivados', () => {
+  assert.ok(usableRepo({ name: 'a' }));
+  assert.ok(!usableRepo({ name: 'b', private: true }));
+  assert.ok(!usableRepo({ name: 'c', archived: true }));
+  assert.ok(!usableRepo(null));
 });
 
 test('el APK de la versión publicada', () => {
