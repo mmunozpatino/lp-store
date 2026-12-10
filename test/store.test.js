@@ -18,7 +18,7 @@ test('catálogo: descarta lo inválido y los íconos que no son imágenes', () =
     owner: 'mmunozpatino',
     apps: [
       { ...app(), apk: { size: 10 }, icon: 'data:image/png;base64,AAAA' },
-      { ...app({ repo: 'lp-y' }), icon: 'javascript:alert(1)' },
+      { ...app({ repo: 'lp-y' }), apk: { size: 1 }, icon: 'javascript:alert(1)' },
       { repo: 'roto' },
     ],
   });
@@ -29,7 +29,7 @@ test('catálogo: descarta lo inválido y los íconos que no son imágenes', () =
 });
 
 test('orden: primero las actualizaciones, después las instaladas', () => {
-  const apps = [app({ repo: 'a', name: 'A', packageId: 'a.a' }), app({ repo: 'b', name: 'B', packageId: 'b.b' }), app({ repo: 'c', name: 'C', packageId: 'c.c' })];
+  const apps = [app({ repo: 'a', name: 'A', packageId: 'a.a', key: 'a.a' }), app({ repo: 'b', name: 'B', packageId: 'b.b', key: 'b.b' }), app({ repo: 'c', name: 'C', packageId: 'c.c', key: 'c.c' })];
   const installed = { 'c.c': { versionName: '0.1.1', versionCode: 1 }, 'b.b': { versionName: '0.1.5', versionCode: 5 } };
   assert.deepEqual(sortApps(apps, installed).map((a) => a.repo), ['c', 'b', 'a']);
 });
@@ -49,4 +49,24 @@ test('versiones y tamaños', () => {
   assert.equal(formatSize(3102661), '3 MB');
   assert.equal(formatSize(40863191), '39 MB');
   assert.equal(formatSize(2048), '2 KB');
+});
+
+test('catálogo de Windows', () => {
+  const raw = {
+    owner: 'mmunozpatino',
+    apps: [
+      { repo: 'solo-android', name: 'A', packageId: 'ar.a', versionName: '0.1.2', versionCode: 2, apk: { size: 1 } },
+      { repo: 'las-dos', name: 'B', packageId: 'ar.b', versionName: '0.1.3', versionCode: 3, apk: { size: 1 }, windows: { version: '0.1.3', size: 9, uninstallKey: '1c6b9afc-5c8c-57dd-aa54-9baa602d6e4e' } },
+      { repo: 'clave-mala', windows: { version: '0.1.3', uninstallKey: 'HKCU\\algo' } },
+    ],
+  };
+  const win = normalizeCatalog(raw, 'windows');
+  assert.deepEqual(win.apps.map((a) => a.repo), ['las-dos']);
+  assert.equal(win.apps[0].size, 9);
+  assert.deepEqual(normalizeCatalog(raw).apps.map((a) => a.repo), ['solo-android', 'las-dos']);
+  // En Windows se compara la versión (no hay versionCode).
+  const app = win.apps[0];
+  assert.equal(appState(app, { versionName: '0.1.2' }), 'update');
+  assert.equal(appState(app, { versionName: '0.1.3' }), 'current');
+  assert.equal(appState(app, { versionName: '0.1.10' }), 'newer');
 });

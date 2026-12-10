@@ -1,4 +1,4 @@
-# Cada push a main publica una versión con el APK. Al terminar, el workflow "Catálogo" la suma al catálogo y la
+# Cada push a main publica una versión con el APK y el instalador de Windows. Al terminar, el workflow "Catálogo" la suma al catálogo y la
 # app la ofrece. La versión es 0.1.<número de corrida>, y el código de versión de Android, ese mismo número.
 name: Versión
 
@@ -65,6 +65,48 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
           mv app/build/outputs/apk/release/app-release.apk ../LP-Store.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: LP-Store.apk
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node scripts/build-info.mjs
+      # La versión del instalador es la de la release: es la que Windows registra y la que compara la tienda.
+      - name: Instalador
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: npx electron-builder --win nsis --publish never -c.extraMetadata.version="$LP_VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: dist/LP-Store-Setup.exe
+
+  release:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
       - name: Novedades
         run: node scripts/changelog.mjs --notas "$RUNNER_TEMP/novedades.md"
       - name: Publicar versión
@@ -72,7 +114,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "v$LP_VERSION"
-          LP-Store.apk
+          LP-Store.apk LP-Store-Setup.exe
           --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
           --title "LP Store $LP_VERSION"
           --notes-file "$RUNNER_TEMP/novedades.md"

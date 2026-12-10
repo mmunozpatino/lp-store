@@ -54,9 +54,20 @@ function el(tag, attrs = {}, ...children) {
 }
 
 // ---------- Parte nativa ----------
+// La misma pantalla corre en Android (Capacitor, LpStorePlugin.java) y en Windows (Electron, electron/main.cjs, que
+// expone window.lpStore). En el navegador (npm run dev) se simula: ?plataforma=windows muestra la de Windows.
+
+const devPlatform = new URLSearchParams(location.search).get('plataforma') === 'windows' ? 'windows' : 'android';
+const PLATFORM = window.lpStore ? 'windows' : native() ? 'android' : devPlatform;
+const ON_WINDOWS = PLATFORM === 'windows';
+document.documentElement.dataset.platform = PLATFORM;
+
+/** Los errores de Electron llegan como "Error invoking remote method 'x': Error: mensaje": queda solo el mensaje. */
+const cleanError = (error, fallback) => new Error(String(error?.message || fallback).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
 
 const Native = {
   async catalog() {
+    if (window.lpStore) return JSON.parse(await window.lpStore.catalog().catch((e) => Promise.reject(cleanError(e, 'No se pudo bajar el catálogo.'))));
     if (native()) {
       const { json } = await window.Capacitor.nativePromise('LpStore', 'catalog', {});
       return JSON.parse(json);
@@ -66,19 +77,21 @@ const Native = {
     if (!response.ok) throw new Error('No se pudo bajar el catálogo.');
     return response.json();
   },
-  async installed(packages) {
-    if (!native()) {
-      // En el navegador no hay nada instalado. Para probar: ?instaladas=ar.lp.exchange:3,ar.lp.mediacenter:21
-      const apps = {};
-      for (const pair of (new URLSearchParams(location.search).get('instaladas') ?? '').split(',').filter(Boolean)) {
-        const [id, code] = pair.split(':');
-        apps[id] = { versionName: `0.1.${code}`, versionCode: Number(code), launchable: true };
-      }
-      return { self: 'ar.lp.store', apps };
+  /** Las apps instaladas de las pedidas: { self, apps: { key: { versionName, versionCode?, launchable, icon? } } }. */
+  async installed(keys) {
+    if (window.lpStore) return window.lpStore.installed(keys);
+    if (native()) return window.Capacitor.nativePromise('LpStore', 'installed', { packages: keys });
+    // En el navegador no hay nada instalado. Para probar: ?instaladas=ar.lp.exchange:3,ar.lp.mediacenter:21
+    // (en Windows, con la clave del registro: ?plataforma=windows&instaladas=<clave>:21).
+    const apps = {};
+    for (const pair of (new URLSearchParams(location.search).get('instaladas') ?? '').split(',').filter(Boolean)) {
+      const [id, code] = pair.split(':');
+      apps[id] = { versionName: `0.1.${code}`, versionCode: ON_WINDOWS ? undefined : Number(code), launchable: true };
     }
-    return window.Capacitor.nativePromise('LpStore', 'installed', { packages });
+    return { self: 'ar.lp.store', apps };
   },
   install(repo, onProgress) {
+    if (window.lpStore) return window.lpStore.install(repo, onProgress).catch((e) => Promise.reject(cleanError(e, 'No se pudo instalar.')));
     return new Promise((resolve, reject) => {
       if (!native()) {
         reject(new Error('Solo en la app instalada.'));
@@ -94,11 +107,13 @@ const Native = {
       });
     });
   },
-  async launch(packageId) {
-    if (native()) await window.Capacitor.nativePromise('LpStore', 'launch', { packageId });
+  async launch(key) {
+    if (window.lpStore) return window.lpStore.launch(key).catch((e) => Promise.reject(cleanError(e, 'No se pudo abrir la app.')));
+    if (native()) await window.Capacitor.nativePromise('LpStore', 'launch', { packageId: key });
   },
   async openUrl(url) {
-    if (native()) await window.Capacitor.nativePromise('LpStore', 'openUrl', { url });
+    if (window.lpStore) await window.lpStore.openUrl(url);
+    else if (native()) await window.Capacitor.nativePromise('LpStore', 'openUrl', { url });
     else window.open(url, '_blank', 'noopener');
   },
 };
@@ -106,7 +121,7 @@ const Native = {
 // ---------- Estado ----------
 
 const saved = load(KEYS.catalog);
-let catalog = normalizeCatalog(saved?.catalog);
+let catalog = normalizeCatalog(saved?.catalog, PLATFORM);
 let catalogFetchedAt = catalog ? saved.fetchedAt : 0;
 let installed = {};
 let selfPackage = 'ar.lp.store';
@@ -117,14 +132,14 @@ const progress = new Map();
 let buildInfo = null;
 let openDetail = null;
 
-const installedOf = (app) => installed[app.packageId];
-const isSelf = (app) => app.packageId === selfPackage || app.repo === STORE_REPO;
+const installedOf = (app) => installed[app.key];
+const isSelf = (app) => app.key === selfPackage || app.repo === STORE_REPO;
 const selfApp = () => catalog?.apps.find(isSelf) ?? null;
 
 async function refreshInstalled() {
   if (!catalog) return;
   try {
-    const result = await Native.installed(catalog.apps.map((app) => app.packageId));
+    const result = await Native.installed(catalog.apps.map((app) => app.key));
     installed = result.apps ?? {};
     selfPackage = result.self || selfPackage;
   } catch {
@@ -141,7 +156,7 @@ async function refreshCatalog({ manual = false } = {}) {
   render();
   try {
     const raw = await Native.catalog();
-    const fresh = normalizeCatalog(raw);
+    const fresh = normalizeCatalog(raw, PLATFORM);
     if (!fresh) throw new Error('El catálogo publicado no es el esperado.');
     catalog = fresh;
     catalogFetchedAt = Date.now();
@@ -195,7 +210,7 @@ function openButton(app, cls) {
   if (isSelf(app) || !installedOf(app)?.launchable) return null;
   const open = (e) => {
     e.stopPropagation();
-    Native.launch(app.packageId).catch((error) => showToast(error.message || 'No se pudo abrir la app.', true));
+    Native.launch(app.key).catch((error) => showToast(error.message || 'No se pudo abrir la app.', true));
   };
   return el('button', { class: cls + ' soft', type: 'button', onclick: open }, 'Abrir');
 }
@@ -325,7 +340,7 @@ function fillDetail(app) {
         ...changeList(parseNotes(app.notes)),
         el('div', { class: 'button-row' }, el('button', { class: 'button', type: 'button', onclick: () => Native.openUrl(releasesPageOf(app.repo)) }, 'Ver versiones anteriores en GitHub')),
       ),
-      state === 'update' || state === 'dev'
+      !ON_WINDOWS && (state === 'update' || state === 'dev')
         ? el('p', { class: 'hint footnote' }, 'Si Android dice "App no instalada", la que tenés está firmada con otra clave (por ejemplo, una versión de desarrollo): desinstalala y volvé a instalarla desde acá.')
         : null,
     ].filter(Boolean),
@@ -360,6 +375,10 @@ async function install(app, statusNode = null) {
       if (step?.state === 'progress' && step.total > 0) {
         const percent = Math.round((step.received / step.total) * 100);
         set(`Bajando… ${percent}%`, false, percent);
+      } else if (step?.state === 'installing') {
+        set('Instalando…');
+      } else if (step?.state === 'restarting') {
+        set('Cerrando para actualizar…');
       }
     });
     if (result?.state === 'permission') {
@@ -369,7 +388,12 @@ async function install(app, statusNode = null) {
       return;
     }
     set(null);
-    if (statusNode) statusNode.textContent = 'Abriendo el instalador de Android…';
+    if (result?.state === 'installed') {
+      showToast(`${app.name} ${result.version} quedó instalada.`);
+      await refreshInstalled();
+    } else if (statusNode) {
+      statusNode.textContent = ON_WINDOWS ? 'Cerrando para actualizar…' : 'Abriendo el instalador de Android…';
+    }
   } catch (error) {
     set(null);
     const message = error.message || 'No se pudo instalar.';
@@ -556,6 +580,8 @@ document.addEventListener('visibilitychange', () => {
   refreshInstalled();
   if (Date.now() - catalogFetchedAt > CATALOG_MAX_AGE) refreshCatalog();
 });
+// En Windows la ventana no se oculta al instalar o desinstalar algo aparte: se revisa al volver a ella.
+if (ON_WINDOWS) window.addEventListener('focus', () => refreshInstalled());
 window.addEventListener('online', () => {
   if (catalogError) refreshCatalog();
 });

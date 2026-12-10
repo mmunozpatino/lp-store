@@ -1,0 +1,24 @@
+// Lo único que la pantalla puede pedirle a la parte nativa de Windows (electron/main.cjs).
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('lpStore', {
+  platform: 'windows',
+  catalog: () => ipcRenderer.invoke('catalog'),
+  installed: (keys) => ipcRenderer.invoke('installed', keys),
+  launch: (key) => ipcRenderer.invoke('launch', key),
+  openUrl: (url) => ipcRenderer.invoke('open-url', url),
+  /** Instala la app de `repo`. onProgress recibe { state: 'progress' | 'installing' | 'restarting', ... }. */
+  install: async (repo, onProgress) => {
+    const listener = (_event, data) => {
+      if (data?.repo === repo) onProgress?.(data);
+    };
+    ipcRenderer.on('install-progress', listener);
+    try {
+      return await ipcRenderer.invoke('install', repo);
+    } finally {
+      ipcRenderer.removeListener('install-progress', listener);
+    }
+  },
+});

@@ -21,38 +21,61 @@ export function isNewer(candidate, current) {
 
 const text = (value, max = 2000) => (typeof value === 'string' ? value.slice(0, max) : '');
 
+const ICON = /^data:image\/(png|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 /**
- * El catálogo, solo con lo que se muestra y con tipos seguros (viene de afuera). Se descartan las apps sin repo,
- * paquete o versión. Los íconos solo se aceptan como imágenes en data URI.
+ * El catálogo para una plataforma ("android" o "windows"), solo con lo que se muestra y con tipos seguros (viene de
+ * afuera). Quedan solo las apps que tienen versión para esa plataforma. `key` es lo que identifica a la app instalada:
+ * el paquete en Android y la clave del registro en Windows. Los íconos solo se aceptan como imágenes en data URI.
  */
-export function normalizeCatalog(raw) {
+export function normalizeCatalog(raw, platform = 'android') {
   if (!raw || raw.owner !== OWNER || !Array.isArray(raw.apps)) return null;
+  const common = (app) => ({
+    repo: text(app.repo, 100),
+    name: text(app.name, 100) || app.repo,
+    description: text(app.description, 400),
+    publishedAt: text(app.publishedAt, 40),
+    notes: text(app.notes, 20000),
+    icon: typeof app.icon === 'string' && ICON.test(app.icon) ? app.icon : null,
+  });
   const apps = raw.apps
-    .filter((app) => app && typeof app.repo === 'string' && typeof app.packageId === 'string' && Number.isFinite(app.versionCode))
-    .map((app) => ({
-      repo: text(app.repo, 100),
-      name: text(app.name, 100) || app.repo,
-      description: text(app.description, 400),
-      packageId: text(app.packageId, 200),
-      versionName: text(app.versionName, 40),
-      versionCode: app.versionCode,
-      publishedAt: text(app.publishedAt, 40),
-      notes: text(app.notes, 20000),
-      size: Number.isFinite(app.apk?.size) ? app.apk.size : 0,
-      icon: typeof app.icon === 'string' && /^data:image\/(png|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(app.icon) ? app.icon : null,
-    }));
+    .filter((app) => app && typeof app.repo === 'string')
+    .map((app) => {
+      if (platform === 'windows') {
+        const win = app.windows;
+        if (!win || typeof win.uninstallKey !== 'string' || !UUID.test(win.uninstallKey) || !versionParts(win.version)) return null;
+        return { ...common(app), key: win.uninstallKey, versionName: win.version, versionCode: null, size: Number.isFinite(win.size) ? win.size : 0 };
+      }
+      if (typeof app.packageId !== 'string' || !Number.isFinite(app.versionCode) || !app.apk) return null;
+      return {
+        ...common(app),
+        key: text(app.packageId, 200),
+        packageId: text(app.packageId, 200),
+        versionName: text(app.versionName, 40),
+        versionCode: app.versionCode,
+        size: Number.isFinite(app.apk?.size) ? app.apk.size : 0,
+      };
+    })
+    .filter(Boolean);
   return { generatedAt: text(raw.generatedAt, 40), apps };
 }
 
 /**
  * Qué se puede hacer con una app: "install" (no está), "update" (hay una más nueva), "current" (al día),
  * "dev" (versión de desarrollo, que no se puede actualizar encima) o "newer" (tiene una más nueva que la publicada).
+ * En Android se compara el versionCode; en Windows, la versión.
  */
 export function appState(app, installed) {
   if (!installed) return 'install';
   if (String(installed.versionName ?? '').includes('dev')) return 'dev';
-  if (installed.versionCode < app.versionCode) return 'update';
-  if (installed.versionCode > app.versionCode) return 'newer';
+  if (Number.isFinite(installed.versionCode) && Number.isFinite(app.versionCode)) {
+    if (installed.versionCode < app.versionCode) return 'update';
+    if (installed.versionCode > app.versionCode) return 'newer';
+    return 'current';
+  }
+  if (isNewer(app.versionName, installed.versionName)) return 'update';
+  if (isNewer(installed.versionName, app.versionName)) return 'newer';
   return 'current';
 }
 
@@ -93,7 +116,7 @@ export function parseNotes(notes) {
 export function sortApps(apps, installedMap) {
   const rank = { update: 0, current: 1, newer: 1, dev: 1, install: 2 };
   return [...apps].sort((a, b) => {
-    const diff = rank[appState(a, installedMap[a.packageId])] - rank[appState(b, installedMap[b.packageId])];
+    const diff = rank[appState(a, installedMap[a.key])] - rank[appState(b, installedMap[b.key])];
     return diff || a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
   });
 }

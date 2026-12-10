@@ -9,7 +9,10 @@
   "scripts": {
     "test": "node --test",
     "dev": "node scripts/dev-server.mjs",
-    "apk": "node scripts/build-apk.mjs"
+    "apk": "node scripts/build-apk.mjs",
+    "app": "electron .",
+    "dist": "electron-builder --win nsis --publish never",
+    "postinstall": "install-electron"
   },
   "engines": {
     "node": ">=22"
@@ -17,6 +20,37 @@
   "devDependencies": {
     "@capacitor/android": "^8.6.0",
     "@capacitor/cli": "^8.6.0",
-    "@capacitor/core": "^8.6.0"
+    "@capacitor/core": "^8.6.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "main": "electron/main.cjs",
+  "build": {
+    "appId": "ar.lp.store",
+    "productName": "LP Store",
+    "copyright": "Copyright © ladypurple",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**",
+      "ui/**",
+      "build/icon.png",
+      "!ui/dev/**"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "LP Store",
+      "uninstallDisplayName": "LP Store",
+      "artifactName": "LP-Store-Setup.${ext}"
+    }
   }
 }

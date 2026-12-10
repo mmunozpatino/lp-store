@@ -1,9 +1,11 @@
 // Lógica del catálogo, sin red ni archivos: la usan scripts/catalog.mjs (en el workflow) y los tests.
 //
-// El catálogo es la lista de apps que muestra LP Store: todos los repos públicos de la dueña cuya última versión
-// publicada en GitHub trae un APK. Para cada una guarda lo que la app necesita sin consultar la API de GitHub
-// (que tiene un límite de 60 consultas por hora por IP): nombre, paquete de Android, versión, novedades, tamaño y
-// huella SHA-256 del APK, e ícono.
+// El catálogo es la lista de apps que muestra LP Store: las de apps.json cuya última versión publicada en GitHub trae
+// un APK, un instalador de Windows o los dos. Para cada una guarda lo que la tienda necesita sin consultar la API de
+// GitHub (que tiene un límite de 60 consultas por hora por IP): nombre, versión, novedades, ícono y, por plataforma,
+// el archivo a bajar con su tamaño y huella SHA-256. En Android, además, paquete y versionCode; en Windows, con qué
+// clave la registra su instalador, para saber si está instalada.
+import { createHash } from 'node:crypto';
 
 /**
  * La lista de apps.json: los nombres de los repos que muestra la tienda, sin repetidos. Falla si el archivo no tiene
@@ -31,6 +33,51 @@ export function apkAsset(release) {
   return (release.assets ?? []).find((asset) => /\.apk$/i.test(asset?.name ?? '') && asset.state !== 'starter') ?? null;
 }
 
+/** El instalador de Windows de una versión publicada: el .exe con "setup" en el nombre o, si no, el único .exe. */
+export function windowsAsset(release) {
+  if (!release || release.draft || release.prerelease) return null;
+  const exes = (release.assets ?? []).filter((asset) => /\.exe$/i.test(asset?.name ?? '') && asset.state !== 'starter');
+  return exes.find((asset) => /setup/i.test(asset.name)) ?? (exes.length === 1 ? exes[0] : null);
+}
+
+/**
+ * Datos de una app de escritorio hecha con Electron y electron-builder (instalador NSIS), del package.json del repo:
+ * { appId, displayName, perMachine, iconPath }. null si no es una de esas.
+ */
+export function electronInfo(packageJson) {
+  let pkg;
+  try {
+    pkg = typeof packageJson === 'string' ? JSON.parse(packageJson) : packageJson;
+  } catch {
+    return null;
+  }
+  const build = pkg?.build;
+  if (!build?.appId || typeof build.appId !== 'string') return null;
+  const nsis = build.nsis ?? {};
+  return {
+    appId: build.appId,
+    displayName: nsis.uninstallDisplayName || nsis.shortcutName || build.productName || pkg.productName || pkg.name,
+    perMachine: nsis.perMachine === true,
+    iconPath: build.win?.icon || build.icon || null,
+  };
+}
+
+/** Clave con la que el instalador NSIS de electron-builder registra la app en Windows: un UUID v5 del appId. */
+export function electronUninstallKey(appId) {
+  const namespace = Buffer.from('50e065bc313411e69bab38c9862bdaf3', 'hex');
+  const hash = createHash('sha1').update(Buffer.concat([namespace, Buffer.from(appId, 'utf8')])).digest();
+  hash[6] = (hash[6] & 0x0f) | 0x50;
+  hash[8] = (hash[8] & 0x3f) | 0x80;
+  const hex = hash.subarray(0, 16).toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** "v0.1.27" -> "0.1.27": la versión que el instalador registra en Windows es la de la release. */
+export function versionFromTag(tag) {
+  const match = /^v?(\d+\.\d+\.\d+)$/.exec(String(tag ?? ''));
+  return match ? match[1] : null;
+}
+
 /** Lo que importa de `aapt2 dump badging`: { packageId, versionCode, versionName, label }. */
 export function parseBadging(text) {
   const output = String(text ?? '');
@@ -41,32 +88,45 @@ export function parseBadging(text) {
 }
 
 /** Si se puede reusar lo ya calculado de esta app: misma versión y mismo APK. */
-export function sameRelease(previous, repo, release, asset) {
-  return Boolean(
-    previous &&
-      previous.repo === repo.name &&
-      previous.tag === release.tag_name &&
-      previous.apk?.name === asset.name &&
-      previous.apk?.size === asset.size &&
-      previous.apk?.assetId === asset.id,
-  );
+/** Si se puede reusar lo ya calculado de esta app: misma versión y mismos archivos (APK e instalador). */
+export function sameRelease(previous, repo, release, { apkAsset = null, exeAsset = null } = {}) {
+  const same = (saved, asset) => (asset ? saved?.name === asset.name && saved?.size === asset.size && saved?.assetId === asset.id : !saved);
+  return Boolean(previous && previous.repo === repo.name && previous.tag === release.tag_name && same(previous.apk, apkAsset) && same(previous.windows, exeAsset));
 }
 
-/** Una app del catálogo. `apk` trae { packageId, versionCode, versionName, label, sha256 } del APK bajado. */
-export function buildEntry({ repo, release, asset, apk, icon }) {
-  return {
+/**
+ * Una app del catálogo. `apk` trae { packageId, versionCode, versionName, label, sha256 } del APK bajado; `windows`,
+ * { sha256, appId, displayName, perMachine } del instalador. Los datos de Android quedan arriba de todo, como en las
+ * primeras versiones del catálogo, para que las LP Store de Android ya instaladas lo sigan entendiendo.
+ */
+export function buildEntry({ repo, release, apkAsset = null, apk = null, exeAsset = null, windows = null, icon = null }) {
+  const entry = {
     repo: repo.name,
-    name: apk.label || repo.name,
+    name: apk?.label || windows?.displayName || repo.name,
     description: repo.description ?? '',
-    packageId: apk.packageId,
-    versionName: apk.versionName,
-    versionCode: apk.versionCode,
     tag: release.tag_name,
     publishedAt: release.published_at,
     notes: String(release.body ?? '').trim(),
-    apk: { name: asset.name, size: asset.size, sha256: apk.sha256, assetId: asset.id },
     icon: icon ?? null,
   };
+  if (apk && apkAsset) {
+    Object.assign(entry, { packageId: apk.packageId, versionName: apk.versionName, versionCode: apk.versionCode });
+    entry.apk = { name: apkAsset.name, size: apkAsset.size, sha256: apk.sha256, assetId: apkAsset.id };
+  }
+  if (windows && exeAsset) {
+    entry.windows = {
+      name: exeAsset.name,
+      size: exeAsset.size,
+      sha256: windows.sha256,
+      assetId: exeAsset.id,
+      version: versionFromTag(release.tag_name),
+      appId: windows.appId,
+      uninstallKey: electronUninstallKey(windows.appId),
+      perMachine: windows.perMachine,
+      displayName: windows.displayName,
+    };
+  }
+  return entry;
 }
 
 export function buildCatalog(owner, apps) {
@@ -295,6 +355,20 @@ function dataUri(file, content) {
 function svgUri(body) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72">${body}</svg>`;
   return 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
+}
+
+/**
+ * El ícono de una app de escritorio (Electron), si no tiene uno de Android: el PNG que usa electron-builder
+ * (build.win.icon o build.icon del package.json, o build/icon.png).
+ */
+export async function resolveElectronIcon({ paths, read, iconPath }) {
+  const candidates = [iconPath, 'build/icon.png'].filter((p) => typeof p === 'string' && p.endsWith('.png'));
+  for (const file of candidates) {
+    if (!paths.includes(file)) continue;
+    const content = await read(file);
+    if (content) return dataUri(file, content);
+  }
+  return null;
 }
 
 /** Más de esto no se guarda: el catálogo lo baja cada celular. */

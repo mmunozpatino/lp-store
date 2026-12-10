@@ -17,11 +17,14 @@ import {
   buildCatalog,
   buildEntry,
   catalogChanged,
+  electronInfo,
   parseAppList,
   parseBadging,
+  resolveElectronIcon,
   resolveIcon,
   sameRelease,
   usableRepo,
+  windowsAsset,
 } from './catalog-lib.mjs';
 
 function arg(name) {
@@ -86,13 +89,23 @@ async function inspectApk(asset) {
   }
 }
 
-/** El ícono, del código del repo en la versión publicada. */
-async function iconOf(repo, tag) {
+/** Los archivos del repo en la versión publicada: { paths, read(path) }. */
+async function repoFiles(repo, tag) {
   const tree = await api(`/repos/${owner}/${repo}/git/trees/${encodeURIComponent(tag)}?recursive=1`, { allow404: true });
   const paths = (tree?.tree ?? []).filter((item) => item.type === 'blob').map((item) => item.path).filter((p) => !p.includes('node_modules/'));
   const read = (file) => api(`/repos/${owner}/${repo}/contents/${file.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(tag)}`, { allow404: true, raw: true });
-  const icon = await resolveIcon({ paths, read });
-  return icon && icon.length <= MAX_ICON_CHARS ? icon : null;
+  return { paths, read };
+}
+
+/** Huella del instalador de Windows: la que informa GitHub o, si no la informa, bajándolo. */
+async function exeSha256(asset) {
+  const digest = /^sha256:([a-f0-9]{64})$/.exec(asset.digest ?? '')?.[1];
+  if (digest) return digest;
+  const response = await fetch(asset.browser_download_url, { headers: { 'User-Agent': headers['User-Agent'] } });
+  if (!response.ok) throw new Error(`No se pudo bajar ${asset.name}: ${response.status}`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length !== asset.size) throw new Error(`${asset.name} se bajó incompleto.`);
+  return createHash('sha256').update(bytes).digest('hex');
 }
 
 const previous = previousFile && existsSync(previousFile) ? JSON.parse(readFileSync(previousFile, 'utf8')) : null;
@@ -101,28 +114,43 @@ const previousApps = new Map((previous?.apps ?? []).map((app) => [app.repo, app]
 const apps = [];
 for (const repo of await listedRepos()) {
   const release = await api(`/repos/${owner}/${repo.name}/releases/latest`, { allow404: true });
-  const asset = apkAsset(release);
-  if (!asset) {
-    console.warn(`${repo.name}: su última versión no trae un APK; no se muestra.`);
+  const apkAssetFound = apkAsset(release);
+  let exeAsset = windowsAsset(release);
+  if (!apkAssetFound && !exeAsset) {
+    console.warn(`${repo.name}: su última versión no trae un APK ni un instalador de Windows; no se muestra.`);
     continue;
   }
   const old = previousApps.get(repo.name);
   try {
-    if (sameRelease(old, repo, release, asset)) {
+    const { paths, read } = await repoFiles(repo.name, release.tag_name);
+    // El instalador de Windows solo sirve si es de una app Electron (electron-builder): así se sabe con qué clave
+    // queda registrada al instalarse.
+    const pkgFile = paths.includes('package.json') ? await read('package.json') : null;
+    const electron = pkgFile ? electronInfo(pkgFile.toString('utf8')) : null;
+    if (exeAsset && !electron) {
+      console.warn(`${repo.name}: ${exeAsset.name} no es de una app Electron (sin build.appId en package.json); solo se muestra en Android.`);
+      exeAsset = null;
+      if (!apkAssetFound) continue;
+    }
+    if (sameRelease(old, repo, release, { apkAsset: apkAssetFound, exeAsset })) {
       // Misma versión: se reusa todo lo calculado, pero la descripción y las novedades pueden haber cambiado.
       apps.push({ ...old, description: repo.description ?? '', notes: String(release.body ?? '').trim() });
       console.log(`${repo.name}: ${release.tag_name} (sin cambios)`);
       continue;
     }
-    const apk = await inspectApk(asset);
+    const apk = apkAssetFound ? await inspectApk(apkAssetFound) : null;
+    const windows = exeAsset ? { ...electron, sha256: await exeSha256(exeAsset) } : null;
     let icon = null;
     try {
-      icon = await iconOf(repo.name, release.tag_name);
+      icon = await resolveIcon({ paths, read });
+      if (!icon && electron) icon = await resolveElectronIcon({ paths, read, iconPath: electron.iconPath });
+      if (icon && icon.length > MAX_ICON_CHARS) icon = null;
     } catch (error) {
       console.warn(`${repo.name}: sin ícono (${error.message})`);
     }
-    apps.push(buildEntry({ repo, release, asset, apk, icon }));
-    console.log(`${repo.name}: ${release.tag_name} -> ${apk.packageId} ${apk.versionName} (${apk.versionCode})${icon ? '' : ', sin ícono'}`);
+    apps.push(buildEntry({ repo, release, apkAsset: apkAssetFound, apk, exeAsset, windows, icon }));
+    const parts = [apk ? `Android ${apk.packageId} ${apk.versionName} (${apk.versionCode})` : null, windows ? `Windows ${windows.appId}` : null].filter(Boolean);
+    console.log(`${repo.name}: ${release.tag_name} -> ${parts.join(', ')}${icon ? '' : ', sin ícono'}`);
   } catch (error) {
     // Una app con problemas no frena a las demás; si estaba en el catálogo anterior, queda como estaba.
     console.warn(`${repo.name}: ${error.message}`);

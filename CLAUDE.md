@@ -1,7 +1,9 @@
 # LP Store
 
-Un solo lugar para instalar, abrir y actualizar las apps Android de la usuaria publicadas en GitHub. App Android
-(celular y tablet) hecha con Capacitor 8: la pantalla es HTML/JS sin compilar en `ui/` y la parte nativa, `android/`.
+Un solo lugar para instalar, abrir y actualizar las apps de la usuaria publicadas en GitHub, en Android y en Windows.
+La pantalla es una sola, HTML/JS sin compilar en `ui/`; la parte nativa es `android/` (Capacitor 8, celular y tablet)
+o `electron/` (Electron, Windows). La pantalla sabe dónde corre (`window.lpStore` = Windows) y muestra solo las apps
+que tienen versión para esa plataforma.
 Base copiada de LP Exchange (`C:\Develop\lp-cambio`). Diseño en línea con LP Cine Vault: oscuro por defecto,
 violeta `#9b5cff` de acento y verde para "al día" (mismos tokens en `ui/styles.css`, con su versión clara).
 
@@ -27,7 +29,22 @@ violeta `#9b5cff` de acento y verde para "al día" (mismos tokens en `ui/styles.
 - Las tareas programadas de GitHub se pausan si el repo pasa 60 días sin actividad: si el catálogo deja de
   actualizarse, correr "Catálogo" a mano desde Actions (o hacer un push).
 
-## Instalar y actualizar
+## Windows
+- Entra al catálogo una app cuya última release trae un instalador `.exe` (el que tiene "setup" en el nombre, o el
+  único) **y** cuyo `package.json` en ese tag tiene `build.appId` (Electron + electron-builder, instalador NSIS).
+  Los .exe sueltos que no son de una app Electron (por ejemplo `instalar-bot.exe`) no entran.
+- En `windows` de cada app: archivo, tamaño, SHA-256 (el `digest` de GitHub), versión (la del tag) y
+  `uninstallKey`: la clave con la que el instalador NSIS registra la app en
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\<clave>` (UUID v5 del appId, igual que electron-builder).
+  De ahí `electron/main.cjs` lee `DisplayVersion` (versión instalada) y `DisplayIcon` (el .exe, para "Abrir").
+- Instalar: la parte nativa vuelve a bajar el catálogo, arma la dirección, baja el .exe, comprueba tamaño y SHA-256 y
+  lo corre con `/S`. LP Store misma se actualiza igual pero con `--updated /S --force-run`, cerrándose antes.
+- Ícono: el de Android si la app tiene; si no, el PNG de `build.win.icon`/`build.icon` (o `build/icon.png`).
+- `npm run app`: la app de Windows en desarrollo. Con `LP_STORE_CATALOG=<archivo>` usa un catálogo local.
+  `npm run dist`: instalador en `dist\LP-Store-Setup.exe` (sin firma de código: Windows SmartScreen puede avisar
+  la primera vez). En el navegador, `?plataforma=windows` muestra la pantalla de Windows.
+
+## Instalar y actualizar (Android)
 - La pantalla no habla con GitHub. `LpStorePlugin.java` + `StoreCatalog.java` bajan el catálogo, informan qué hay
   instalado (`<queries>` de apps del lanzador en el manifiesto; versión, ícono y si se puede abrir) e instalan.
 - Para instalar, la pantalla solo dice el repo. La parte nativa vuelve a bajar el catálogo, arma la dirección
@@ -50,7 +67,7 @@ violeta `#9b5cff` de acento y verde para "al día" (mismos tokens en `ui/styles.
 
 ## Versiones y actualizaciones de LP Store
 Igual que las demás apps (ver CLAUDE.md global): cada push a `main` corre `.github/workflows/version.yml` (tests,
-APK firmado, release `v0.1.<corrida>` con `LP-Store.apk`). `scripts/build-info.mjs` escribe `ui/build-info.json` y
+APK firmado e instalador de Windows, release `v0.1.<corrida>` con `LP-Store.apk` y `LP-Store-Setup.exe`). `scripts/build-info.mjs` escribe `ui/build-info.json` y
 `ui/changelog.json` (no se commitean; sin ellos la app es de desarrollo y no se ofrece actualizarse).
 - LP Store se actualiza con el mismo catálogo: aparece en su propia lista ("Esta app"), avisa con un diálogo una vez
   por versión, y Ajustes tiene "Buscar actualizaciones", "Actualizar ahora", las novedades de la versión instalada y

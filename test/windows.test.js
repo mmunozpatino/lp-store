@@ -1,0 +1,49 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const lib = createRequire(import.meta.url)('../electron/windows-lib.cjs');
+
+const catalog = {
+  owner: 'mmunozpatino',
+  apps: [
+    {
+      repo: 'lp-media-center',
+      name: 'LP Cine Vault',
+      tag: 'v0.1.27',
+      windows: { name: 'LP-Cine-Vault-Setup.exe', size: 100, sha256: 'a'.repeat(64), version: '0.1.27', uninstallKey: '1c6b9afc-5c8c-57dd-aa54-9baa602d6e4e' },
+    },
+    { repo: 'malo', tag: 'v1', windows: { name: '../../x.exe', size: 1, sha256: 'a'.repeat(64), version: '0.1.1', uninstallKey: '1c6b9afc-5c8c-57dd-aa54-9baa602d6e4e' } },
+    { repo: 'solo-android', tag: 'v1', apk: {} },
+  ],
+};
+
+test('qué bajar para instalar en Windows', () => {
+  const target = lib.windowsApp(catalog, 'lp-media-center');
+  assert.equal(target.url, 'https://github.com/mmunozpatino/lp-media-center/releases/download/v0.1.27/LP-Cine-Vault-Setup.exe');
+  assert.equal(target.version, '0.1.27');
+  assert.throws(() => lib.windowsApp(catalog, 'malo'), /instalador inválido/);
+  assert.throws(() => lib.windowsApp(catalog, 'solo-android'), /no tiene versión para Windows/);
+  assert.throws(() => lib.windowsApp(catalog, 'no-esta'), /ya no está/);
+  assert.throws(() => lib.parseCatalog('{"owner":"otra","apps":[]}'));
+});
+
+test('lo que registra el instalador en Windows', () => {
+  const out = [
+    'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\1c6b9afc-5c8c-57dd-aa54-9baa602d6e4e',
+    '    DisplayName    REG_SZ    LP Cine Vault',
+    '    DisplayVersion    REG_SZ    0.1.27',
+    '    DisplayIcon    REG_SZ    C:\\Users\\X Y\\AppData\\Local\\Programs\\LP Media Center\\LP Media Center.exe,0',
+    '    EstimatedSize    REG_DWORD    0x1',
+  ].join('\r\n');
+  const values = lib.parseRegQuery(out);
+  assert.equal(values.DisplayVersion, '0.1.27');
+  assert.equal(values.EstimatedSize, undefined);
+  assert.equal(lib.exeFromDisplayIcon(values.DisplayIcon), 'C:\\Users\\X Y\\AppData\\Local\\Programs\\LP Media Center\\LP Media Center.exe');
+  assert.equal(lib.exeFromDisplayIcon('"C:\\a\\b.exe",0'), 'C:\\a\\b.exe');
+  assert.equal(lib.exeFromDisplayIcon('C:\\a\\b.ico'), null);
+  assert.deepEqual(lib.uninstallRegistryPaths('no-es-clave'), []);
+  assert.equal(lib.electronUninstallKey('ar.lp.mediacenter'), '1c6b9afc-5c8c-57dd-aa54-9baa602d6e4e');
+  assert.ok(lib.allowedUrl('https://github.com/mmunozpatino/lp-store/releases'));
+  assert.ok(!lib.allowedUrl('https://github.com/otra/x'));
+});

@@ -10,6 +10,11 @@ import {
   resolveIcon,
   resourceFiles,
   sameRelease,
+  windowsAsset,
+  electronInfo,
+  electronUninstallKey,
+  versionFromTag,
+  buildEntry,
   usableRepo,
   vectorToSvg,
 } from '../scripts/catalog-lib.mjs';
@@ -49,8 +54,10 @@ test('aapt2 dump badging', () => {
 
 test('reusa lo calculado si es la misma versión y el mismo APK', () => {
   const previous = { repo: 'a', tag: 'v1', apk: { name: 'a.apk', size: 3, assetId: 9 } };
-  assert.ok(sameRelease(previous, { name: 'a' }, { tag_name: 'v1' }, { name: 'a.apk', size: 3, id: 9 }));
-  assert.ok(!sameRelease(previous, { name: 'a' }, { tag_name: 'v2' }, { name: 'a.apk', size: 3, id: 9 }));
+  assert.ok(sameRelease(previous, { name: 'a' }, { tag_name: 'v1' }, { apkAsset: { name: 'a.apk', size: 3, id: 9 } }));
+  assert.ok(!sameRelease(previous, { name: 'a' }, { tag_name: 'v2' }, { apkAsset: { name: 'a.apk', size: 3, id: 9 } }));
+  // Si la versión suma un instalador de Windows que antes no estaba, se vuelve a calcular.
+  assert.ok(!sameRelease(previous, { name: 'a' }, { tag_name: 'v1' }, { apkAsset: { name: 'a.apk', size: 3, id: 9 }, exeAsset: { name: 'a.exe', size: 5, id: 10 } }));
 });
 
 test('el catálogo cambió solo si cambió algo más que la fecha', () => {
@@ -110,4 +117,37 @@ test('sin ícono adaptable, el PNG clásico', async () => {
   };
   const icon = await resolveIcon({ paths: Object.keys(files), read: async (p) => (files[p] ? Buffer.from(files[p]) : null) });
   assert.equal(icon, 'data:image/png;base64,' + Buffer.from('png').toString('base64'));
+});
+
+test('instalador de Windows de una release', () => {
+  const release = (names) => ({ assets: names.map((name, id) => ({ name, id, size: 1 })) });
+  assert.equal(windowsAsset(release(['LP-Cine-Vault-Setup.exe', 'otra.exe']))?.name, 'LP-Cine-Vault-Setup.exe');
+  assert.equal(windowsAsset(release(['instalar-bot.exe']))?.name, 'instalar-bot.exe');
+  assert.equal(windowsAsset(release(['a.exe', 'b.exe'])), null);
+  assert.equal(windowsAsset(release(['app.apk'])), null);
+  assert.equal(windowsAsset({ prerelease: true, assets: [{ name: 'x-setup.exe' }] }), null);
+});
+
+test('datos de una app Electron y su clave en el registro', () => {
+  const info = electronInfo(JSON.stringify({ name: 'x', build: { appId: 'ar.lp.mediacenter', productName: 'LP Media Center', nsis: { uninstallDisplayName: 'LP Cine Vault' } } }));
+  assert.deepEqual(info, { appId: 'ar.lp.mediacenter', displayName: 'LP Cine Vault', perMachine: false, iconPath: null });
+  assert.equal(electronInfo('{"name":"sin-build"}'), null);
+  assert.equal(electronInfo('no es json'), null);
+  // La clave real con la que quedó instalado LP Cine Vault en Windows.
+  assert.equal(electronUninstallKey('ar.lp.mediacenter'), '1c6b9afc-5c8c-57dd-aa54-9baa602d6e4e');
+  assert.equal(versionFromTag('v0.1.27'), '0.1.27');
+  assert.equal(versionFromTag('instalador-v0.1.15'), null);
+});
+
+test('entrada del catálogo solo de Windows', () => {
+  const entry = buildEntry({
+    repo: { name: 'app', description: 'd' },
+    release: { tag_name: 'v0.1.4', published_at: 'x', body: '' },
+    exeAsset: { name: 'App-Setup.exe', size: 10, id: 1 },
+    windows: { sha256: 'a'.repeat(64), appId: 'ar.lp.app', displayName: 'App', perMachine: false },
+  });
+  assert.equal(entry.name, 'App');
+  assert.equal(entry.packageId, undefined);
+  assert.equal(entry.windows.version, '0.1.4');
+  assert.equal(entry.windows.uninstallKey, electronUninstallKey('ar.lp.app'));
 });
