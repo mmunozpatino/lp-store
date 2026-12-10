@@ -154,28 +154,55 @@ button { font: inherit; color: inherit; cursor: pointer; }
   letter-spacing: 0;
 }
 
-.cards { display: grid; gap: 10px; }
-@media (min-width: 720px) { .cards { grid-template-columns: 1fr 1fr; } }
+/* Tarjetas cuadradas: 2 por fila en el celular, más en tablet. */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+@media (min-width: 720px) { .cards { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; } }
 
 .app-card {
   position: relative;
+  aspect-ratio: 4 / 5;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   min-width: 0;
-  padding: 14px;
+  padding: 14px 12px 12px;
   border: 1px solid var(--border-soft);
-  border-radius: 20px;
-  background: var(--card);
+  border-radius: 24px;
+  background: radial-gradient(90% 70% at 50% 30%, var(--card-2), var(--card) 70%);
   box-shadow: var(--shadow);
+  text-align: center;
   cursor: pointer;
   overflow: hidden;
   transition: transform 0.12s, border-color 0.12s;
 }
-.app-card:active { transform: scale(0.985); }
-.app-card.state-update { border-color: color-mix(in srgb, var(--purple) 55%, transparent); background: linear-gradient(135deg, var(--purple-soft), transparent 55%), var(--card); }
+.app-card:active { transform: scale(0.97); }
+.app-card.state-update { border-color: color-mix(in srgb, var(--purple) 60%, transparent); background: radial-gradient(90% 70% at 50% 30%, var(--purple-soft), var(--card) 75%); }
+.app-card .app-name { max-width: 100%; margin-top: 12px; font-size: 1rem; }
+.app-card .app-version { max-width: 100%; }
+.app-card .app-description { margin-top: 4px; font-size: 0.76rem; color: var(--muted); }
+.app-card .progress { position: absolute; left: 14px; right: 14px; bottom: 10px; }
 
-.app-row { display: flex; align-items: center; gap: 14px; min-width: 0; }
+/* El logo grande con la pill encima, montada sobre su borde de abajo. */
+.card-art { position: relative; display: grid; place-items: center; }
+.app-icon.tile { width: 84px; height: 84px; border-radius: 24px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4); }
+.app-icon.tile.letter { font-size: 2.2rem; }
+.pill.on-art {
+  position: absolute;
+  left: 50%;
+  bottom: -10px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 3px 10px 3px 9px;
+  border: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+.pill.on-art.update { background: var(--purple); color: #fff; border-color: transparent; }
+@media (min-width: 720px) { .app-icon.tile { width: 100px; height: 100px; border-radius: 28px; } }
 
 .app-icon { flex: none; width: 58px; height: 58px; border-radius: 17px; object-fit: cover; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3); }
 .app-icon.large { width: 96px; height: 96px; border-radius: 28px; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45); }

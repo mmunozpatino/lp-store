@@ -219,25 +219,28 @@ function progressBar(app) {
 function card(app) {
   const state = appState(app, installedOf(app));
   const step = progress.get(app.repo);
+  // Tarjeta cuadrada: el logo grande con la pill encima, y abajo el nombre y la versión. Los botones están en el
+  // detail (tocar la tarjeta).
   return el(
     'div',
-    { class: `app-card state-${state}`, role: 'listitem', tabindex: '0', onclick: () => showDetail(app), onkeydown: (e) => e.key === 'Enter' && showDetail(app) },
-    el(
-      'div',
-      { class: 'app-row' },
-      iconOf(app),
-      el(
-        'div',
-        { class: 'app-text' },
-        el('div', { class: 'app-name' }, app.name),
-        el('div', { class: 'app-meta' }, el('span', { class: `pill ${state}` }, STATE_LABEL[state]), el('span', { class: 'app-version' }, step?.text ?? versionLine(app))),
-      ),
-      actionButton(app),
-    ),
+    {
+      class: `app-card state-${state}`,
+      role: 'listitem',
+      tabindex: '0',
+      'aria-label': `${app.name}: ${CARD_LABEL[state]}`,
+      onclick: () => showDetail(app),
+      onkeydown: (e) => e.key === 'Enter' && showDetail(app),
+    },
+    el('div', { class: 'card-art' }, iconOf(app, 'tile'), el('span', { class: `pill ${state} on-art` }, CARD_LABEL[state])),
+    el('div', { class: 'app-name' }, app.name),
+    el('div', { class: 'app-version' }, step?.text ?? versionLine(app)),
     app.description ? el('div', { class: 'app-description' }, app.description) : null,
     progressBar(app),
   );
 }
+
+/** La pill de la tarjeta: si la tenés instalada o no. */
+const CARD_LABEL = { install: 'No instalada', update: 'Nueva versión', current: 'Instalada', newer: 'Instalada', dev: 'Desarrollo' };
 
 function stat(value, label, cls = '') {
   return el('div', { class: `stat ${cls}` }, el('strong', {}, String(value)), el('span', {}, label));
@@ -266,27 +269,17 @@ function renderSummary() {
   else node.textContent = '';
 }
 
-const SECTIONS = [
-  { title: 'Para actualizar', states: ['update'] },
-  { title: 'Instaladas', states: ['current', 'newer', 'dev'] },
-  { title: 'Para instalar', states: ['install'] },
-];
-
 function render() {
   renderSummary();
   $('#refresh').classList.toggle('spinning', loading);
+  // Una sola grilla (la pill de cada tarjeta dice si está instalada): primero las que tienen versión nueva, después
+  // las instaladas y al final las demás.
   const apps = catalog ? sortApps(catalog.apps, installed) : [];
-  const groups = SECTIONS.map(({ title, states }) => {
-    const list = apps.filter((app) => states.includes(appState(app, installedOf(app))));
-    if (!list.length) return null;
-    return el(
-      'section',
-      { class: 'group' },
-      el('h2', { class: 'group-title' }, title, el('span', { class: 'count' }, String(list.length))),
-      el('div', { class: 'cards', role: 'list' }, list.map(card)),
-    );
-  });
-  $('#apps').replaceChildren(...groups.filter(Boolean));
+  $('#apps').replaceChildren(
+    ...(apps.length
+      ? [el('section', { class: 'group' }, el('h2', { class: 'group-title' }, 'Apps', el('span', { class: 'count' }, String(apps.length))), el('div', { class: 'cards', role: 'list' }, apps.map(card)))]
+      : []),
+  );
   renderCatalogStatus();
   if (openDetail && $('#app-dialog').open) {
     const fresh = catalog?.apps.find((app) => app.repo === openDetail);
