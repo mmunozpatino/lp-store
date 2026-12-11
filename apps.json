@@ -3,6 +3,7 @@
   "repos": [
     "lp-cine-vault-2.0",
     "lp-exchange",
+    "lp-gamp",
     "lp-jellyfin-admin",
     "lp-media-center",
     "lp-store"
