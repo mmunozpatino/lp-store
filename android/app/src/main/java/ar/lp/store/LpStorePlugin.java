@@ -42,13 +42,14 @@ public class LpStorePlugin extends Plugin {
         return e instanceof IOException && e.getMessage() != null ? e.getMessage() : fallback;
     }
 
-    /** { json }: el catálogo publicado, como texto. */
+    /** { json }: el catálogo publicado, como texto. Con fresh, puesto al día con la última versión en GitHub. */
     @PluginMethod
     public void catalog(PluginCall call) {
+        boolean fresh = Boolean.TRUE.equals(call.getBoolean("fresh", false));
         network.execute(() -> {
             try {
                 JSObject result = new JSObject();
-                result.put("json", StoreCatalog.fetch());
+                result.put("json", fresh ? StoreCatalog.fetchFresh(null).json : StoreCatalog.fetch());
                 call.resolve(result);
             } catch (Exception e) {
                 call.reject(message(e, "No se pudo bajar el catálogo. Revisá la conexión."));
@@ -131,7 +132,7 @@ public class LpStorePlugin extends Plugin {
         call.setKeepAlive(true);
         downloads.execute(() -> {
             try {
-                StoreCatalog.App app = StoreCatalog.find(StoreCatalog.fetch(), repo);
+                StoreCatalog.App app = StoreCatalog.find(StoreCatalog.fetchFresh(repo).json, repo);
                 File dir = new File(context.getCacheDir(), "descargas");
                 File[] old = dir.listFiles();
                 if (old != null) for (File file : old) file.delete();
@@ -173,7 +174,9 @@ public class LpStorePlugin extends Plugin {
     private static void checkArchive(Context context, File apk, StoreCatalog.App app) throws IOException {
         PackageInfo info = context.getPackageManager().getPackageArchiveInfo(apk.getPath(), 0);
         long versionCode = info == null ? -1 : (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? info.getLongVersionCode() : info.versionCode);
-        if (info == null || !app.packageId.equals(info.packageName) || versionCode != app.versionCode) {
+        // Si la versión la encontró el botón de actualizar, el versionCode es supuesto: se comprueba el nombre de versión.
+        boolean sameVersion = app.fresh ? info != null && app.versionName.equals(info.versionName) : versionCode == app.versionCode;
+        if (info == null || !app.packageId.equals(info.packageName) || !sameVersion) {
             apk.delete();
             throw new IOException("El APK bajado no es la app anunciada: no se instala.");
         }

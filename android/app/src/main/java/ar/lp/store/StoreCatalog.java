@@ -14,6 +14,7 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -37,6 +38,9 @@ final class StoreCatalog {
     private static final Pattern APK_NAME = Pattern.compile("^[A-Za-z0-9._ -]{1,120}\\.apk$", Pattern.CASE_INSENSITIVE);
     private static final Pattern PACKAGE = Pattern.compile("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$");
     private static final Pattern SHA256 = Pattern.compile("^[a-f0-9]{64}$");
+    private static final Pattern TAG = Pattern.compile("^v?(\\d+)\\.(\\d+)\\.(\\d+)$");
+    private static final Pattern DIGEST = Pattern.compile("^sha256:([a-f0-9]{64})$");
+    private static final String API = "https://api.github.com/repos/" + OWNER + "/";
 
     static final class App {
         final String repo;
@@ -47,8 +51,10 @@ final class StoreCatalog {
         final String url;
         final String sha256;
         final long size;
+        /** Encontrada por el botón de actualizar en GitHub: el versionCode es supuesto, se comprueba la versión. */
+        final boolean fresh;
 
-        App(String repo, String name, String packageId, String versionName, long versionCode, String url, String sha256, long size) {
+        App(String repo, String name, String packageId, String versionName, long versionCode, String url, String sha256, long size, boolean fresh) {
             this.repo = repo;
             this.name = name;
             this.packageId = packageId;
@@ -57,6 +63,7 @@ final class StoreCatalog {
             this.url = url;
             this.sha256 = sha256;
             this.size = size;
+            this.fresh = fresh;
         }
     }
 
@@ -79,6 +86,93 @@ final class StoreCatalog {
             throw new IOException("El catálogo publicado no es el esperado.");
         }
         return text;
+    }
+
+/** El catálogo puesto al día por fetchFresh y si GitHub cortó las consultas por el límite de la hora. */
+    static final class Fresh {
+        final String json;
+        final boolean limited;
+
+        Fresh(String json, boolean limited) {
+            this.json = json;
+            this.limited = limited;
+        }
+    }
+
+    /**
+     * El catálogo publicado, puesto al día preguntándole a GitHub la última versión de cada app (o solo la de
+     * `onlyRepo`), sin esperar a que el workflow lo vuelva a armar. La API permite 60 consultas por hora por IP: si se
+     * agotan, quedan las versiones del catálogo publicado.
+     */
+    static Fresh fetchFresh(String onlyRepo) throws Exception {
+        JSONObject catalog = new JSONObject(fetch());
+        JSONArray apps = catalog.getJSONArray("apps");
+        boolean limited = false;
+        for (int i = 0; i < apps.length() && !limited; i++) {
+            JSONObject app = apps.optJSONObject(i);
+            if (app == null) continue;
+            String repo = app.optString("repo");
+            if (!NAME.matcher(repo).matches() || (onlyRepo != null && !onlyRepo.equals(repo))) continue;
+            try {
+                HttpURLConnection connection = open(API + repo + "/releases/latest");
+                connection.setUseCaches(false);
+                connection.setRequestProperty("Accept", "application/vnd.github+json");
+                int code = connection.getResponseCode();
+                if (code == 403 || code == 429) {
+                    limited = true;
+                    continue;
+                }
+                if (code != 200) continue;
+                JSONObject release = new JSONObject(readAll(connection.getInputStream(), MAX_CATALOG_BYTES));
+                apps.put(i, applyLatestRelease(app, release));
+            } catch (Exception e) {
+                // Sin respuesta de GitHub para esta app: queda la versión del catálogo.
+            }
+        }
+        if (limited) catalog.put("limited", true);
+        return new Fresh(catalog.toString(), limited);
+    }
+
+    /**
+     * La app puesta al día con la última release de su repo. Si es la misma, o no trae un APK con la huella que informa
+     * GitHub, queda como estaba. El versionCode es el último número de la versión (así lo arma el workflow de las apps
+     * LP); al instalar se comprueba la versión del APK bajado. Igual que applyLatestRelease de electron/windows-lib.cjs.
+     */
+    static JSONObject applyLatestRelease(JSONObject app, JSONObject release) throws Exception {
+        String tag = release.optString("tag_name");
+        if (release.optBoolean("draft") || release.optBoolean("prerelease") || tag.equals(app.optString("tag"))) return app;
+        Matcher version = TAG.matcher(tag);
+        if (!version.matches() || !NAME.matcher(tag).matches() || app.optJSONObject("apk") == null) return app;
+        long versionCode = Long.parseLong(version.group(3));
+        if (versionCode <= app.optLong("versionCode", 0)) return app;
+        JSONArray assets = release.optJSONArray("assets");
+        JSONObject apk = null;
+        for (int i = 0; assets != null && i < assets.length(); i++) {
+            JSONObject asset = assets.optJSONObject(i);
+            if (asset != null && asset.optString("name").toLowerCase().endsWith(".apk") && !"starter".equals(asset.optString("state"))) {
+                apk = asset;
+                break;
+            }
+        }
+        if (apk == null) return app;
+        Matcher digest = DIGEST.matcher(apk.optString("digest"));
+        long size = apk.optLong("size", 0);
+        if (!digest.matches() || size <= 0 || size > MAX_BYTES) return app;
+        JSONObject next = new JSONObject(app.toString());
+        next.put("tag", tag);
+        next.put("versionName", version.group(1) + "." + version.group(2) + "." + version.group(3));
+        next.put("versionCode", versionCode);
+        next.put("publishedAt", release.optString("published_at", app.optString("publishedAt")));
+        next.put("notes", release.optString("body", "").trim());
+        next.put("fresh", true);
+        JSONObject file = new JSONObject();
+        file.put("name", apk.optString("name"));
+        file.put("size", size);
+        file.put("sha256", digest.group(1));
+        file.put("assetId", apk.optLong("id"));
+        next.put("apk", file);
+        if (app.has("windows")) next.remove("windows"); // Su instalador de esta versión no se comprobó acá.
+        return next;
     }
 
     /** La app de `repo` en el catálogo, validada. */
@@ -110,7 +204,7 @@ final class StoreCatalog {
         if (versionCode <= 0) throw new IOException("El catálogo no informa la versión.");
         String url = "https://github.com/" + OWNER + "/" + repo + "/releases/download/" + tag + "/"
                 + URLEncoder.encode(apkName, "UTF-8").replace("+", "%20");
-        return new App(repo, app.optString("name", repo), packageId, app.optString("versionName"), versionCode, url, sha256, size);
+        return new App(repo, app.optString("name", repo), packageId, app.optString("versionName"), versionCode, url, sha256, size, app.optBoolean("fresh", false));
     }
 
     /** Baja el APK a `file` y comprueba tamaño y huella. Si algo falla, borra el archivo. */
@@ -146,7 +240,7 @@ final class StoreCatalog {
 
     /** Solo HTTPS. Sigue las redirecciones de GitHub a su servidor de archivos, que también son HTTPS. */
     private static HttpURLConnection open(String address) throws IOException {
-        if (!address.startsWith("https://github.com/")) throw new IOException("Dirección no permitida.");
+        if (!address.startsWith("https://github.com/") && !address.startsWith(API)) throw new IOException("Dirección no permitida.");
         HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
         connection.setConnectTimeout(15000);
         connection.setReadTimeout(30000);

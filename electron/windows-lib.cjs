@@ -80,6 +80,47 @@ function electronUninstallKey(appId) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+const TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
+
+/** El archivo de una release que se puede comprobar: subido y con la huella SHA-256 que informa GitHub. */
+function checkedAsset(release, test) {
+  const assets = (release.assets ?? []).filter((asset) => asset && test(String(asset.name ?? '')) && asset.state !== 'starter');
+  const pick = test === isExe ? assets.find((asset) => /setup/i.test(asset.name)) ?? (assets.length === 1 ? assets[0] : null) : assets[0];
+  const sha256 = /^sha256:([a-f0-9]{64})$/.exec(pick?.digest ?? '')?.[1];
+  if (!pick || !sha256 || !Number.isInteger(pick.size) || pick.size <= 0 || pick.size > MAX_BYTES) return null;
+  return { name: pick.name, size: pick.size, sha256, assetId: pick.id };
+}
+const isApk = (name) => /\.apk$/i.test(name);
+const isExe = (name) => /\.exe$/i.test(name);
+
+/**
+ * La app del catálogo puesta al día con la última release de su repo (lo que responde la API de GitHub), para el botón
+ * de buscar versiones nuevas sin esperar a que el workflow vuelva a armar el catálogo. Si la release es la misma, o
+ * no trae algún archivo que la app tenía (APK o instalador) con su huella, devuelve la app sin cambios: mejor la
+ * versión anterior que una sin comprobar. En Android el versionCode es el último número de la versión (así lo arma
+ * el workflow de las apps LP); al instalar se comprueba con el APK bajado. Marca "fresh" para saberlo.
+ */
+function applyLatestRelease(app, release) {
+  if (!app || !release || release.draft || release.prerelease || release.tag_name === app.tag) return app;
+  const tag = String(release.tag_name ?? '');
+  const match = TAG.exec(tag);
+  if (!match || !NAME.test(tag)) return app;
+  const version = `${match[1]}.${match[2]}.${match[3]}`;
+  const next = { ...app, tag, publishedAt: release.published_at ?? app.publishedAt, notes: String(release.body ?? '').trim(), fresh: true };
+  if (app.apk) {
+    const apk = checkedAsset(release, isApk);
+    const versionCode = Number(match[3]);
+    if (!apk || !(versionCode > (app.versionCode ?? 0))) return app;
+    Object.assign(next, { versionName: version, versionCode, apk });
+  }
+  if (app.windows) {
+    const exe = checkedAsset(release, isExe);
+    if (!exe) return app;
+    next.windows = { ...app.windows, ...exe, version };
+  }
+  return next;
+}
+
 function allowedUrl(url) {
   return typeof url === 'string' && url.startsWith(`https://github.com/${OWNER}/`);
 }
@@ -96,4 +137,5 @@ module.exports = {
   uninstallRegistryPaths,
   electronUninstallKey,
   allowedUrl,
+  applyLatestRelease,
 };

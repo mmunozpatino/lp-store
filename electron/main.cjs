@@ -93,7 +93,43 @@ async function fetchCatalogText() {
   return text;
 }
 
-ipcMain.handle('catalog', async () => fetchCatalogText());
+/** La última release de un repo de la dueña, según la API de GitHub. null si no hay; error si GitHub no responde. */
+async function latestRelease(repo) {
+  const response = await fetch(`https://api.github.com/repos/${lib.OWNER}/${encodeURIComponent(repo)}/releases/latest`, {
+    headers: { 'User-Agent': 'LP-Store', Accept: 'application/vnd.github+json' },
+    cache: 'no-store',
+  });
+  if (response.status === 404) return null;
+  if (response.status === 403 || response.status === 429) throw Object.assign(new Error('limit'), { limit: true });
+  if (!response.ok) throw new Error(`GitHub respondió ${response.status}`);
+  return response.json();
+}
+
+/**
+ * El catálogo puesto al día preguntándole a GitHub la última versión de cada app (o solo la de `onlyRepo`), sin
+ * esperar a que el workflow lo vuelva a armar. La API de GitHub permite 60 consultas por hora: si se agotan, queda el
+ * catálogo publicado y se avisa con `limited`.
+ */
+async function freshCatalog(onlyRepo = null) {
+  const catalog = lib.parseCatalog(await fetchCatalogText());
+  let limited = false;
+  const apps = [];
+  for (const app of catalog.apps) {
+    if (limited || (onlyRepo && app?.repo !== onlyRepo) || typeof app?.repo !== 'string') {
+      apps.push(app);
+      continue;
+    }
+    try {
+      apps.push(lib.applyLatestRelease(app, await latestRelease(app.repo)));
+    } catch (error) {
+      if (error.limit) limited = true;
+      apps.push(app);
+    }
+  }
+  return { ...catalog, apps, ...(limited ? { limited: true } : {}) };
+}
+
+ipcMain.handle('catalog', async (_event, options) => (options?.fresh ? JSON.stringify(await freshCatalog()) : fetchCatalogText()));
 
 // ---------- Apps instaladas ----------
 
@@ -193,7 +229,7 @@ ipcMain.handle('install', async (event, repo) => {
     if (!event.sender.isDestroyed()) event.sender.send('install-progress', { repo, ...data });
   };
   try {
-    const target = lib.windowsApp(lib.parseCatalog(await fetchCatalogText()), String(repo));
+    const target = lib.windowsApp(await freshCatalog(String(repo)), String(repo));
     const isSelf = target.uninstallKey === SELF_KEY;
     if (isSelf && !app.isPackaged) throw new Error('Esta es una versión de desarrollo: no se actualiza sola.');
     const dir = path.join(app.getPath('temp'), 'lp-store-descargas');

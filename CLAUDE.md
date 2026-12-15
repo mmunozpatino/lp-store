@@ -26,6 +26,14 @@ violeta `#9b5cff` de acento y verde para "al día" (mismos tokens en `ui/styles.
   en ese tag (`scripts/catalog-lib.mjs`, `resolveIcon`): el ícono adaptable del manifiesto (fondo + frente, cada
   uno color, dibujo vectorial o PNG) armado como SVG, o el PNG clásico. Si la app está instalada, la tienda muestra el
   ícono real que le da Android.
+- **Botón de actualizar (y "Buscar actualizaciones"):** además del catálogo publicado, la parte nativa le pregunta a
+  la API de GitHub la última release de cada app (`StoreCatalog.fetchFresh` en Android, `freshCatalog` en
+  `electron/main.cjs`; misma lógica en `applyLatestRelease` de los dos lados). Si hay una más nueva con su APK y/o
+  instalador y la huella (`digest`) informada, la app aparece con esa versión, marcada `fresh`. El versionCode se
+  supone igual al último número de la versión (como lo arma el workflow de las apps LP); al instalar se comprueba el
+  nombre de versión del APK bajado. Instalar siempre vuelve a consultar esa app. Las revisiones automáticas usan solo
+  el catálogo publicado (la API permite 60 consultas por hora por IP; si se agotan, se avisa) y `keepFresher` no
+  deja volver atrás lo encontrado por el botón.
 - Las tareas programadas de GitHub se pausan si el repo pasa 60 días sin actividad: si el catálogo deja de
   actualizarse, correr "Catálogo" a mano desde Actions (o hacer un push).
 

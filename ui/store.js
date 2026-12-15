@@ -19,6 +19,18 @@ export function isNewer(candidate, current) {
   return false;
 }
 
+/**
+ * El catálogo publicado (`raw`), pero conservando las apps que el botón de actualizar ya encontró en GitHub más
+ * nuevas (`previous`, marcadas "fresh"): el catálogo publicado se vuelve a armar cada 30 minutos y, mientras tanto,
+ * no tiene que volver atrás.
+ */
+export function keepFresher(raw, previous) {
+  if (!raw || !Array.isArray(raw.apps) || !Array.isArray(previous?.apps)) return raw;
+  const fresh = new Map(previous.apps.filter((app) => app?.fresh && typeof app.repo === 'string').map((app) => [app.repo, app]));
+  if (!fresh.size) return raw;
+  return { ...raw, apps: raw.apps.map((app) => (fresh.has(app?.repo) && isNewer(fresh.get(app.repo).tag, app.tag) ? fresh.get(app.repo) : app)) };
+}
+
 const text = (value, max = 2000) => (typeof value === 'string' ? value.slice(0, max) : '');
 
 const ICON = /^data:image\/(png|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/;

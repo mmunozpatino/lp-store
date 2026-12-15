@@ -47,3 +47,33 @@ test('lo que registra el instalador en Windows', () => {
   assert.ok(lib.allowedUrl('https://github.com/mmunozpatino/lp-store/releases'));
   assert.ok(!lib.allowedUrl('https://github.com/otra/x'));
 });
+
+test('el botón de actualizar pone al día una app con la última release de GitHub', () => {
+  const sha = 'b'.repeat(64);
+  const app = {
+    repo: 'lp-media-center',
+    tag: 'v0.1.27',
+    versionName: '0.1.27',
+    versionCode: 27,
+    apk: { name: 'LP-Cine-Vault.apk', size: 10, sha256: 'a'.repeat(64), assetId: 1 },
+    windows: { name: 'LP-Cine-Vault-Setup.exe', size: 20, sha256: 'a'.repeat(64), assetId: 2, version: '0.1.27', uninstallKey: '1c6b9afc-5c8c-57dd-aa54-9baa602d6e4e' },
+  };
+  const release = (tag, assets) => ({ tag_name: tag, published_at: 'hoy', body: '- Nuevo', assets });
+  const both = [
+    { name: 'LP-Cine-Vault.apk', size: 11, id: 3, digest: `sha256:${sha}` },
+    { name: 'LP-Cine-Vault-Setup.exe', size: 21, id: 4, digest: `sha256:${sha}` },
+  ];
+  const next = lib.applyLatestRelease(app, release('v0.1.30', both));
+  assert.equal(next.tag, 'v0.1.30');
+  assert.equal(next.versionCode, 30);
+  assert.equal(next.fresh, true);
+  assert.deepEqual(next.apk, { name: 'LP-Cine-Vault.apk', size: 11, sha256: sha, assetId: 3 });
+  assert.equal(next.windows.version, '0.1.30');
+  assert.equal(next.windows.uninstallKey, app.windows.uninstallKey);
+  assert.equal(lib.windowsApp({ owner: 'mmunozpatino', apps: [next] }, 'lp-media-center').url, 'https://github.com/mmunozpatino/lp-media-center/releases/download/v0.1.30/LP-Cine-Vault-Setup.exe');
+  // Misma versión, sin huella o sin alguno de los archivos: queda como estaba.
+  assert.equal(lib.applyLatestRelease(app, release('v0.1.27', both)), app);
+  assert.equal(lib.applyLatestRelease(app, release('v0.1.30', both.map((a) => ({ ...a, digest: null })))), app);
+  assert.equal(lib.applyLatestRelease(app, release('v0.1.30', [both[0]])), app);
+  assert.equal(lib.applyLatestRelease(app, { ...release('v0.1.30', both), prerelease: true }), app);
+});

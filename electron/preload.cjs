@@ -5,7 +5,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('lpStore', {
   platform: 'windows',
-  catalog: () => ipcRenderer.invoke('catalog'),
+  /** El catálogo (texto JSON). Con { fresh: true }, puesto al día preguntándole a GitHub por cada app. */
+  catalog: (options) => ipcRenderer.invoke('catalog', { fresh: Boolean(options?.fresh) }),
   installed: (keys) => ipcRenderer.invoke('installed', keys),
   launch: (key) => ipcRenderer.invoke('launch', key),
   openUrl: (url) => ipcRenderer.invoke('open-url', url),

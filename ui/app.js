@@ -5,6 +5,7 @@ import {
   formatDate,
   formatSize,
   isNewer,
+  keepFresher,
   normalizeCatalog,
   parseNotes,
   releasesPageOf,
@@ -66,10 +67,11 @@ document.documentElement.dataset.platform = PLATFORM;
 const cleanError = (error, fallback) => new Error(String(error?.message || fallback).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
 
 const Native = {
-  async catalog() {
-    if (window.lpStore) return JSON.parse(await window.lpStore.catalog().catch((e) => Promise.reject(cleanError(e, 'No se pudo bajar el catálogo.'))));
+  /** Con fresh, la parte nativa además le pregunta a GitHub la última versión de cada app (botón de actualizar). */
+  async catalog({ fresh = false } = {}) {
+    if (window.lpStore) return JSON.parse(await window.lpStore.catalog({ fresh }).catch((e) => Promise.reject(cleanError(e, 'No se pudo bajar el catálogo.'))));
     if (native()) {
-      const { json } = await window.Capacitor.nativePromise('LpStore', 'catalog', {});
+      const { json } = await window.Capacitor.nativePromise('LpStore', 'catalog', { fresh });
       return JSON.parse(json);
     }
     // En el navegador (npm run dev), el servidor de desarrollo trae el catálogo publicado.
@@ -166,12 +168,15 @@ async function refreshCatalog({ manual = false } = {}) {
   if (manual) setUpdateStatus('Buscando…');
   render();
   try {
-    const raw = await Native.catalog();
+    // El botón de actualizar revisa en GitHub cada app; las revisiones automáticas usan el catálogo publicado
+    // (GitHub permite 60 consultas por hora).
+    const raw = keepFresher(await Native.catalog({ fresh: manual }), load(KEYS.catalog)?.catalog);
     const fresh = normalizeCatalog(raw, PLATFORM);
     if (!fresh) throw new Error('El catálogo publicado no es el esperado.');
     catalog = fresh;
     catalogFetchedAt = Date.now();
     save(KEYS.catalog, { catalog: raw, fetchedAt: catalogFetchedAt });
+    if (manual && raw.limited) showToast('GitHub no deja consultar más por ahora: se muestran las versiones de hace un rato. Probá en una hora.', true);
   } catch (error) {
     catalogError = error.message || 'No se pudo bajar el catálogo. Revisá la conexión.';
   } finally {
