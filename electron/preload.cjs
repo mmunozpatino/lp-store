@@ -10,6 +10,10 @@ contextBridge.exposeInMainWorld('lpStore', {
   installed: (keys) => ipcRenderer.invoke('installed', keys),
   launch: (key) => ipcRenderer.invoke('launch', key),
   openUrl: (url) => ipcRenderer.invoke('open-url', url),
+  /** Compartir un link: target es 'copy', 'whatsapp', 'telegram' o 'mail'; message, { title, text, url }. */
+  share: (target, message) => ipcRenderer.invoke('share', target, message),
+  /** Desinstala la app de `repo`. Responde true cuando ya no está. */
+  uninstall: (repo) => ipcRenderer.invoke('uninstall', repo),
   /** Instala la app de `repo`. onProgress recibe { state: 'progress' | 'installing' | 'restarting', ... }. */
   install: async (repo, onProgress) => {
     const listener = (_event, data) => {

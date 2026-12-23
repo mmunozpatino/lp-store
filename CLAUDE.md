@@ -63,6 +63,19 @@ violeta `#9b5cff` de acento y verde para "al día" (mismos tokens en `ui/styles.
 - Estados (`ui/store.js`, `appState`): sin instalar, actualización (`versionCode` menor), al día, desarrollo
   (`versionName` con "dev") y más nueva que la publicada.
 
+## Compartir (pedido de la usuaria, 2026-12-23)
+- En el detalle de cada app, "Compartir" manda el link que baja directo el APK de GitHub (`downloadLink` en `ui/store.js`):
+  `releases/latest/download/<apk>`, siempre la última versión. Si el nombre del archivo lleva la versión, el link es de esa versión.
+  Una app que es solo de Windows comparte su instalador.
+- Android: el menú de compartir del sistema (`share` en `LpStorePlugin.java`). Windows no tiene uno para Electron: un diálogo
+  con Copiar link, WhatsApp, Telegram y Correo; la dirección la arma `shareUrl` en `electron/windows-lib.cjs`.
+
+## Desinstalar (pedido de la usuaria, 2026-12-23)
+- En el detalle de una app instalada (menos LP Store misma), con un aviso antes: en Android se borran sus datos.
+- Android: `uninstall` en `LpStorePlugin.java` abre el cartel del sistema y espera su respuesta. Windows: `electron/main.cjs` corre en
+  silencio el desinstalador que registró la app (`uninstallCommand`), solo si es del catálogo, y espera a que salga del registro.
+- Con una versión de desarrollo instalada se ofrece "Instalar la publicada" (entra encima si está firmada con la misma clave).
+
 ## Desarrollo
 - `npm test`: lógica de la tienda (`ui/store.js`) y del catálogo (`scripts/catalog-lib.mjs`).
 - `npm run dev`: la pantalla en http://localhost:5174 (`/dev/catalog.json` trae el catálogo publicado; con

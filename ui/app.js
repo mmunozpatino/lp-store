@@ -9,6 +9,7 @@ import {
   normalizeCatalog,
   parseNotes,
   releasesPageOf,
+  shareMessage,
   sortApps,
   versionParts,
 } from './store.js';
@@ -124,12 +125,94 @@ const Native = {
     if (window.lpStore) return window.lpStore.launch(key).catch((e) => Promise.reject(cleanError(e, 'No se pudo abrir la app.')));
     if (native()) await window.Capacitor.nativePromise('LpStore', 'launch', { packageId: key });
   },
+  /** Desinstala la app. Devuelve si quedó desinstalada (en Android se puede cancelar en el cartel del sistema). */
+  async uninstall(app) {
+    if (window.lpStore) return window.lpStore.uninstall(app.repo).catch((e) => Promise.reject(cleanError(e, 'No se pudo desinstalar.')));
+    if (native()) return (await window.Capacitor.nativePromise('LpStore', 'uninstall', { packageId: app.key })).uninstalled;
+    throw new Error('En el navegador no se desinstala nada (era una prueba).');
+  },
   async openUrl(url) {
     if (window.lpStore) await window.lpStore.openUrl(url);
     else if (native()) await window.Capacitor.nativePromise('LpStore', 'openUrl', { url });
     else window.open(url, '_blank', 'noopener');
   },
 };
+
+// ---------- Compartir ----------
+
+const SHARE_ICON = 'M18 16.1c-.8 0-1.4.3-2 .8l-7.1-4.2a3 3 0 0 0 0-1.4L16 7.2a3 3 0 1 0-1-2.2c0 .2 0 .5.1.7L8 9.8a3 3 0 1 0 0 4.4l7.1 4.2-.1.6a3 3 0 1 0 3-2.9z';
+function shareIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', SHARE_ICON);
+  svg.append(path);
+  return svg;
+}
+
+/** En Android, el menú de compartir del sistema, con todas las apps. En Windows, un diálogo con las opciones. */
+async function share(app) {
+  const message = shareMessage(app);
+  if (native()) {
+    try {
+      await window.Capacitor.nativePromise('LpStore', 'share', message);
+    } catch (error) {
+      showToast(error.message || 'No se pudo compartir.', true);
+    }
+    return;
+  }
+  $('#share-title').textContent = `Compartir ${app.name}`;
+  $('#share-text').textContent = `Quien abra el link baja directo ${app.link.system === 'Android' ? 'el APK para Android' : 'el instalador para Windows'}, siempre de la última versión.`;
+  $('#share-link').textContent = message.url;
+  $('#share-options').replaceChildren(
+    ...[['copy', 'Copiar link'], ['whatsapp', 'WhatsApp'], ['telegram', 'Telegram'], ['mail', 'Correo']].map(([target, label]) =>
+      el('button', { class: `button${target === 'copy' ? ' primary' : ''}`, type: 'button', onclick: () => shareTo(target, message) }, label)),
+  );
+  openDialog($('#share-dialog'));
+}
+
+async function shareTo(target, message) {
+  try {
+    if (window.lpStore) await window.lpStore.share(target, message).catch((e) => Promise.reject(cleanError(e, 'No se pudo compartir.')));
+    else if (target === 'copy') await navigator.clipboard.writeText(message.url);
+    else throw new Error('En el navegador solo se puede copiar el link (era una prueba).');
+    $('#share-dialog').close();
+    if (target === 'copy') showToast('Link copiado.');
+  } catch (error) {
+    $('#share-dialog').close();
+    showToast(error.message || 'No se pudo compartir.', true);
+  }
+}
+
+// ---------- Desinstalar ----------
+
+let toUninstall = null;
+function askUninstall(app) {
+  toUninstall = app;
+  $('#uninstall-title').textContent = `¿Desinstalar ${app.name}?`;
+  $('#uninstall-text').textContent = ON_WINDOWS
+    ? 'Si está abierta, cerrala antes. La podés volver a instalar desde acá cuando quieras.'
+    : 'Se borran también los datos que la app guarda en este dispositivo. La podés volver a instalar desde acá cuando quieras.';
+  openDialog($('#uninstall-dialog'));
+}
+
+$('#uninstall-confirm').addEventListener('click', async () => {
+  const app = toUninstall;
+  $('#uninstall-dialog').close();
+  if (!app || progress.has(app.repo)) return;
+  progress.set(app.repo, { text: 'Desinstalando…', label: 'Desinstalando…', percent: null });
+  render();
+  try {
+    if (await Native.uninstall(app)) showToast(`${app.name} quedó desinstalada.`);
+  } catch (error) {
+    showToast(error.message || 'No se pudo desinstalar.', true);
+  } finally {
+    progress.delete(app.repo);
+    await refreshInstalled();
+  }
+});
 
 // ---------- Estado ----------
 
@@ -217,6 +300,8 @@ function actionButton(app, { large = false } = {}) {
   if (step) return el('button', { class: cls + ' primary', type: 'button', disabled: true }, step.label || step.text);
   if (state === 'install') return el('button', { class: cls + ' primary', type: 'button', onclick: run }, 'Instalar');
   if (state === 'update') return el('button', { class: cls + ' primary', type: 'button', onclick: run }, 'Actualizar');
+  // Una versión de desarrollo no se actualiza sola, pero la publicada se instala encima si está firmada con la misma clave.
+  if (state === 'dev' && !(ON_WINDOWS && isSelf(app))) return el('button', { class: cls + ' primary', type: 'button', onclick: run }, 'Instalar la publicada');
   if (isSelf(app)) return el('span', { class: 'tag' }, 'Esta app');
   return openButton(app, cls);
 }
@@ -377,6 +462,12 @@ function fillDetail(app) {
         app.description ? el('p', { class: 'detail-description' }, app.description) : null,
         el('div', { class: 'detail-action' }, detailButtons(app)),
         progressBar(app),
+        el(
+          'div',
+          { class: 'detail-more' },
+          app.link ? el('button', { class: 'button soft share', type: 'button', onclick: () => share(app) }, shareIcon(), 'Compartir') : null,
+          installedOf(app) && !isSelf(app) ? el('button', { class: 'button uninstall', type: 'button', disabled: Boolean(step), onclick: () => askUninstall(app) }, 'Desinstalar') : null,
+        ),
       ),
       el('div', { class: 'tiles' }, tiles.map(([k, v]) => el('div', { class: 'tile' }, el('span', {}, k), el('strong', {}, v)))),
       el(

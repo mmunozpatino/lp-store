@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appState, formatSize, isNewer, keepFresher, normalizeCatalog, parseNotes, sortApps } from '../ui/store.js';
+import { appState, downloadLink, formatSize, isNewer, keepFresher, normalizeCatalog, parseNotes, shareMessage, sortApps } from '../ui/store.js';
 
 const app = (over = {}) => ({ repo: 'lp-x', name: 'LP X', packageId: 'ar.lp.x', versionName: '0.1.5', versionCode: 5, ...over });
 
@@ -76,4 +76,18 @@ test('lo que encontró el botón de actualizar no vuelve atrás con el catálogo
   const previous = { owner: 'mmunozpatino', apps: [{ repo: 'a', tag: 'v0.1.6', fresh: true }, { repo: 'b', tag: 'v0.1.1', fresh: true }] };
   assert.deepEqual(keepFresher(published, previous).apps.map((a) => a.tag), ['v0.1.6', 'v0.1.2']);
   assert.equal(keepFresher(published, null), published);
+});
+
+test('compartir: el link baja directo el APK de la última versión', () => {
+  const base = 'https://github.com/mmunozpatino/lp-x/releases';
+  const windows = { name: 'LP-X-Setup.exe', version: '0.1.5' };
+  assert.deepEqual(downloadLink({ ...app(), apk: { name: 'LP-X.apk' }, windows }), { url: `${base}/latest/download/LP-X.apk`, system: 'Android' });
+  assert.deepEqual(downloadLink({ repo: 'lp-x', windows }), { url: `${base}/latest/download/LP-X-Setup.exe`, system: 'Windows' });
+  // Con la versión en el nombre, el archivo cambia en cada una: el link es de esa versión.
+  assert.equal(downloadLink({ ...app(), tag: 'v0.1.5', apk: { name: 'LP-X-0.1.5.apk' } }).url, `${base}/download/v0.1.5/LP-X-0.1.5.apk`);
+  assert.equal(downloadLink({ ...app(), apk: { name: '../otra.apk' } }), null);
+  assert.equal(downloadLink({ ...app(), apk: {} }), null);
+  const [listed] = normalizeCatalog({ owner: 'mmunozpatino', apps: [{ ...app(), apk: { name: 'LP-X.apk', size: 1 } }] }).apps;
+  assert.equal(shareMessage(listed).url, `${base}/latest/download/LP-X.apk`);
+  assert.match(shareMessage(listed).text, /LP X para Android/);
 });

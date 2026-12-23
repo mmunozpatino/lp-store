@@ -63,6 +63,17 @@ function exeFromDisplayIcon(value) {
   return /\.exe$/i.test(path) ? path : null;
 }
 
+/**
+ * El desinstalador que registró el instalador NSIS de una app, para correrlo en silencio: { file, args } a partir de
+ * QuietUninstallString o UninstallString ("C:\...\Uninstall App.exe" /currentuser /S). null si no es el esperado.
+ */
+function uninstallCommand(entry) {
+  const match = /^"([A-Za-z]:\\[^"]+\\Uninstall [^"\\]+\.exe)"((?:\s+\/[A-Za-z]+)*)\s*$/i.exec(String(entry?.QuietUninstallString ?? entry?.UninstallString ?? '').trim());
+  if (!match) return null;
+  const args = match[2].split(/\s+/).filter(Boolean);
+  return { file: match[1], args: args.includes('/S') ? args : [...args, '/S'] };
+}
+
 /** Las claves del registro donde un instalador NSIS deja la app: primero la del usuario, después la de la máquina. */
 function uninstallRegistryPaths(key) {
   if (!UUID.test(String(key))) return [];
@@ -125,6 +136,21 @@ function allowedUrl(url) {
   return typeof url === 'string' && url.startsWith(`https://github.com/${OWNER}/`);
 }
 
+/**
+ * La dirección para compartir por WhatsApp, Telegram o correo. La arma esta parte, con destinos fijos, y solo para links de
+ * GitHub de la dueña. Error si el destino o el link no son los esperados.
+ */
+function shareUrl(target, message) {
+  const url = String(message?.url ?? '');
+  if (!allowedUrl(url)) throw new Error('Dirección no permitida');
+  const [title, text] = [message?.title, message?.text].map((value) => String(value ?? '').slice(0, 500));
+  const encode = encodeURIComponent;
+  if (target === 'whatsapp') return `https://wa.me/?text=${encode(`${text}\n${url}`)}`;
+  if (target === 'telegram') return `https://t.me/share/url?url=${encode(url)}&text=${encode(text)}`;
+  if (target === 'mail') return `mailto:?subject=${encode(title)}&body=${encode(`${text}\r\n${url}`)}`;
+  throw new Error('No se puede compartir ahí.');
+}
+
 module.exports = {
   OWNER,
   CATALOG_URL,
@@ -135,7 +161,9 @@ module.exports = {
   parseRegQuery,
   exeFromDisplayIcon,
   uninstallRegistryPaths,
+  uninstallCommand,
   electronUninstallKey,
   allowedUrl,
+  shareUrl,
   applyLatestRelease,
 };

@@ -41,6 +41,9 @@
     <!-- "Instalar" y "Actualizar": abre el cartel de Android para instalar el APK bajado. Siempre pide confirmar. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- "Desinstalar": abre el cartel de Android, que siempre pide confirmar. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
     <!-- Para ver qué apps hay instaladas y en qué versión (y abrirlas): las que aparecen en el lanzador. -->
     <queries>
         <intent>
