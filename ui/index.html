@@ -44,6 +44,27 @@
     <div id="app-dialog-body" class="sheet-body"></div>
   </dialog>
 
+  <!-- Compartir una app (en Windows; en Android se abre el menú del sistema) -->
+  <dialog id="share-dialog" class="modal" aria-labelledby="share-title">
+    <h2 id="share-title"></h2>
+    <p id="share-text" class="hint"></p>
+    <p id="share-link" class="share-link"></p>
+    <div id="share-options" class="share-options"></div>
+    <div class="button-row end">
+      <button class="button" data-close type="button">Cerrar</button>
+    </div>
+  </dialog>
+
+  <!-- Confirmar antes de desinstalar una app -->
+  <dialog id="uninstall-dialog" class="modal" aria-labelledby="uninstall-title">
+    <h2 id="uninstall-title"></h2>
+    <p id="uninstall-text" class="hint"></p>
+    <div class="button-row end">
+      <button class="button" data-close type="button">Cancelar</button>
+      <button id="uninstall-confirm" class="button danger" type="button">Desinstalar</button>
+    </div>
+  </dialog>
+
   <!-- Ajustes -->
   <dialog id="settings" class="sheet">
     <header class="sheet-header">

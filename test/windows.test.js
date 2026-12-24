@@ -77,3 +77,25 @@ test('el botón de actualizar pone al día una app con la última release de Git
   assert.equal(lib.applyLatestRelease(app, release('v0.1.30', [both[0]])), app);
   assert.equal(lib.applyLatestRelease(app, { ...release('v0.1.30', both), prerelease: true }), app);
 });
+
+test('compartir: destinos fijos y solo links de la dueña', () => {
+  const message = { title: 'LP X', text: 'Bajala & probá:', url: 'https://github.com/mmunozpatino/lp-x/releases/latest/download/LP-X.apk' };
+  const whatsapp = new URL(lib.shareUrl('whatsapp', message));
+  assert.equal(whatsapp.origin, 'https://wa.me');
+  assert.equal(whatsapp.searchParams.get('text'), `${message.text}\n${message.url}`);
+  const telegram = new URL(lib.shareUrl('telegram', message));
+  assert.equal(telegram.searchParams.get('url'), message.url);
+  assert.equal(telegram.searchParams.get('text'), message.text);
+  assert.match(lib.shareUrl('mail', message), /^mailto:\?subject=LP%20X&body=Bajala%20%26%20prob%C3%A1/);
+  assert.throws(() => lib.shareUrl('otro', message));
+  assert.throws(() => lib.shareUrl('whatsapp', { ...message, url: 'https://ejemplo.test/x.apk' }));
+});
+
+test('desinstalar: solo el desinstalador que registra NSIS, en silencio', () => {
+  const file = 'C:\\Users\\x\\AppData\\Local\\Programs\\lp-x\\Uninstall LP X.exe';
+  assert.deepEqual(lib.uninstallCommand({ QuietUninstallString: `"${file}" /currentuser /S` }), { file, args: ['/currentuser', '/S'] });
+  assert.deepEqual(lib.uninstallCommand({ UninstallString: `"${file}" /currentuser` }), { file, args: ['/currentuser', '/S'] });
+  assert.equal(lib.uninstallCommand({ UninstallString: 'MsiExec.exe /X{ABC}' }), null);
+  assert.equal(lib.uninstallCommand({ UninstallString: '"C:\\Windows\\System32\\cmd.exe" /c' }), null);
+  assert.equal(lib.uninstallCommand(null), null);
+});

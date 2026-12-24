@@ -4,7 +4,7 @@
 // pantalla: la pantalla solo dice qué repo.
 'use strict';
 
-const { app, BrowserWindow, ipcMain, net, protocol, shell } = require('electron');
+const { app, BrowserWindow, clipboard, ipcMain, net, protocol, shell } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
@@ -172,9 +172,45 @@ ipcMain.handle('launch', async (_event, key) => {
   spawn(exe, [], { detached: true, stdio: 'ignore', cwd: path.dirname(exe) }).unref();
 });
 
+/**
+ * "Desinstalar": corre en silencio el desinstalador que registró la app y espera a que desaparezca del registro (el de NSIS
+ * se copia a otra carpeta y vuelve enseguida). Solo apps del catálogo, y no LP Store misma.
+ */
+ipcMain.handle('uninstall', async (_event, repo) => {
+  if (installing) throw new Error('Se está instalando una app. Esperá a que termine.');
+  installing = true;
+  try {
+    const { uninstallKey } = lib.windowsApp(lib.parseCatalog(await fetchCatalogText()), String(repo));
+    if (uninstallKey === SELF_KEY) throw new Error('LP Store no se puede desinstalar desde acá.');
+    const command = lib.uninstallCommand(await registryEntry(uninstallKey));
+    if (!command || !fs.existsSync(command.file)) throw new Error('No se encontró el desinstalador. Probá desde la configuración de Windows.');
+    await new Promise((resolve, reject) => {
+      const child = spawn(command.file, command.args, { windowsHide: true, stdio: 'ignore' });
+      child.on('error', reject);
+      child.on('exit', resolve);
+    });
+    for (let i = 0; i < 60; i += 1) {
+      if (!(await registryEntry(uninstallKey))) return true;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    throw new Error('No se pudo desinstalar. Cerrá la app y probá de nuevo.');
+  } finally {
+    installing = false;
+  }
+});
+
 ipcMain.handle('open-url', async (_event, url) => {
   if (!lib.allowedUrl(url)) throw new Error('Dirección no permitida');
   await shell.openExternal(url);
+});
+
+ipcMain.handle('share', async (_event, target, message) => {
+  if (target === 'copy') {
+    if (!lib.allowedUrl(message?.url)) throw new Error('Dirección no permitida');
+    clipboard.writeText(message.url);
+    return;
+  }
+  await shell.openExternal(lib.shareUrl(target, message));
 });
 
 // ---------- Instalar ----------

@@ -31,6 +31,28 @@ export function keepFresher(raw, previous) {
   return { ...raw, apps: raw.apps.map((app) => (fresh.has(app?.repo) && isNewer(fresh.get(app.repo).tag, app.tag) ? fresh.get(app.repo) : app)) };
 }
 
+const FILE = /^[A-Za-z0-9._-]{1,120}\.(apk|exe)$/i;
+const TAG = /^[A-Za-z0-9._-]{1,100}$/;
+
+/**
+ * El link que baja directo el archivo de una app desde GitHub: { url, system }. El APK o, si la app es solo de Windows, su
+ * instalador. Apunta siempre a la última versión, así no se vence; solo si el archivo lleva la versión en el nombre
+ * (cambia con cada una), a esa versión. null si el catálogo no trae un archivo válido.
+ */
+export function downloadLink(app) {
+  const file = app?.apk?.name ?? app?.windows?.name;
+  if (!FILE.test(String(file)) || !TAG.test(String(app.repo))) return null;
+  const versioned = [app.versionName, app.windows?.version].some((version) => version && file.includes(version));
+  if (versioned && !TAG.test(String(app.tag))) return null;
+  const folder = versioned ? `download/${app.tag}` : 'latest/download';
+  return { url: `${releasesPageOf(app.repo)}/${folder}/${file}`, system: /\.apk$/i.test(file) ? 'Android' : 'Windows' };
+}
+
+/** Lo que se manda al compartir una app: { title, text, url }. El link va aparte: cada destino lo agrega a su manera. */
+export function shareMessage(app) {
+  return { title: app.name, text: `Te comparto ${app.name} para ${app.link.system}. Se baja directo de este link:`, url: app.link.url };
+}
+
 const text = (value, max = 2000) => (typeof value === 'string' ? value.slice(0, max) : '');
 
 const ICON = /^data:image\/(png|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
@@ -49,6 +71,7 @@ export function normalizeCatalog(raw, platform = 'android') {
     description: text(app.description, 400),
     publishedAt: text(app.publishedAt, 40),
     notes: text(app.notes, 20000),
+    link: downloadLink(app),
     icon: typeof app.icon === 'string' && ICON.test(app.icon) ? app.icon : null,
   });
   const apps = raw.apps

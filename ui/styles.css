@@ -319,6 +319,15 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .button.primary:active { filter: brightness(0.92); }
 .button.soft { background: var(--card-2); border-color: transparent; }
 .button:disabled { opacity: 0.7; cursor: default; box-shadow: none; }
+/* Compartir y desinstalar */
+.detail-more { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.detail-more:empty { display: none; }
+.button.uninstall, .button.danger { min-height: 44px; color: var(--red); }
+.button.danger { border-color: var(--red); }
+.button.share { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.button.share svg { width: 18px; height: 18px; fill: currentColor; }
+.share-link { margin: 0 0 14px; padding: 10px 12px; border-radius: 12px; background: var(--card-2); color: var(--text-2); font-size: 0.82rem; overflow-wrap: anywhere; user-select: all; }
+.share-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .button-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .button-row.end { justify-content: flex-end; }
 

@@ -12,6 +12,7 @@ import android.os.Build;
 import android.provider.Settings;
 import android.util.Base64;
 
+import androidx.activity.result.ActivityResult;
 import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSArray;
@@ -19,6 +20,7 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.ByteArrayOutputStream;
@@ -193,6 +195,61 @@ public class LpStorePlugin extends Plugin {
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         getContext().startActivity(intent);
+        call.resolve();
+    }
+
+    /**
+     * "Desinstalar" una app: abre el cartel de Android, que siempre pide confirmar, y al cerrarse responde
+     * { uninstalled }. Solo para otras apps, no para LP Store misma.
+     */
+    @SuppressWarnings("deprecation")
+    @PluginMethod
+    public void uninstall(PluginCall call) {
+        String packageId = call.getString("packageId", "");
+        if (!isInstalled(packageId) || packageId.equals(getContext().getPackageName())) {
+            call.reject("Esa app no está instalada.");
+            return;
+        }
+        // ACTION_DELETE no avisa cuándo termina; este sí, con EXTRA_RETURN_RESULT.
+        Intent intent = new Intent(Intent.ACTION_UNINSTALL_PACKAGE, Uri.parse("package:" + packageId));
+        intent.putExtra(Intent.EXTRA_RETURN_RESULT, true);
+        startActivityForResult(call, intent, "uninstallDone");
+    }
+
+    @ActivityCallback
+    private void uninstallDone(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject answer = new JSObject();
+        answer.put("uninstalled", !isInstalled(call.getString("packageId", "")));
+        call.resolve(answer);
+    }
+
+    private boolean isInstalled(String packageId) {
+        try {
+            getContext().getPackageManager().getPackageInfo(packageId, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
+    /** { title, text, url }: abre el menú de compartir de Android, con todas las apps. Solo links de la dueña de las apps. */
+    @PluginMethod
+    public void share(PluginCall call) {
+        String url = call.getString("url", "");
+        if (!url.startsWith("https://github.com/" + StoreCatalog.OWNER + "/")) {
+            call.reject("Dirección no permitida");
+            return;
+        }
+        String title = call.getString("title", "");
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_SUBJECT, title);
+        send.putExtra(Intent.EXTRA_TITLE, title);
+        send.putExtra(Intent.EXTRA_TEXT, call.getString("text", "") + "\n" + url);
+        Intent chooser = Intent.createChooser(send, "Compartir " + title);
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getContext().startActivity(chooser);
         call.resolve();
     }
 
